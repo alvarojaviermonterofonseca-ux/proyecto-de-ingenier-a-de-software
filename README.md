@@ -47,9 +47,9 @@ Pruebas: `python backend\manage.py test gym`. Antes de abrir un Pull Request rev
 
 El comando de administrador solicita la contraseña de forma oculta y crea la primera cuenta con acceso a la API.
 
-`sembrar_datos_demo` crea 100 cuentas de demostración, 20 por cada rol, con todos los campos de sus perfiles y registros relacionados en asistencias, entrenamientos, planes, comidas, registros y notificaciones. No duplica los datos si se ejecuta otra vez. Las cuentas usan correos como `demo.usuario001@gymcontrol.local` y la contraseña `DemoGym2026!` cuando `DJANGO_DEBUG=true` (puede cambiarse con `--contrasena`). Con `DJANGO_DEBUG=false` y sin `--contrasena`, el comando genera una contraseña aleatoria y la muestra al terminar, para no dejar cuentas con una contraseña publicada.
+`sembrar_datos_demo` crea 100 cuentas de demostración repartidas entre los seis roles, con todos los campos de sus perfiles y registros relacionados en asistencias, entrenamientos, planes, comidas, registros y notificaciones. No duplica los datos si se ejecuta otra vez. Las cuentas usan correos como `demo.usuario001@gymcontrol.local` y la contraseña `DemoGym2026!` cuando `DJANGO_DEBUG=true` (puede cambiarse con `--contrasena`). Con `DJANGO_DEBUG=false` y sin `--contrasena`, el comando genera una contraseña aleatoria y la muestra al terminar, para no dejar cuentas con una contraseña publicada.
 
-Para crear una base SQLite independiente con 100 cuentas para cada uno de los cinco roles (500 usuarios en total), ejecuta en PowerShell desde la raíz del proyecto:
+Para crear una base SQLite independiente con 100 cuentas para cada uno de los seis roles (600 usuarios en total), ejecuta en PowerShell desde la raíz del proyecto:
 
 ```powershell
 $env:DB_ENGINE = "sqlite"
@@ -61,7 +61,7 @@ python backend\manage.py runserver
 
 Mantén las variables `DB_ENGINE` y `DB_NAME` definidas en la misma terminal donde ejecutas `runserver` para que Django use esa base. Puedes iniciar sesión con las cuentas demo usando la contraseña indicada por el comando (en desarrollo, `DemoGym2026!`). Esta contraseña compartida es solo para pruebas locales; no publiques la base ni uses las cuentas demo en producción. El archivo de base generado está excluido de Git.
 
-La API queda disponible en `http://127.0.0.1:8000/api/v1/`; las respuestas de datos son JSON y el navegador de DRF solo se muestra cuando se solicita HTML. La migración crea los cinco roles del esquema (`cliente`, `entrenador`, `terapeuta`, `recepcionista` y `administrador`).
+La API queda disponible en `http://127.0.0.1:8000/api/v1/`; las respuestas de datos son JSON y el navegador de DRF solo se muestra cuando se solicita HTML. La migración crea los cinco roles del esquema (`cliente_personalizado`, `cliente_regular`, `entrenador`, `terapeuta`, `recepcionista` y `administrador`).
 
 ## Versionado, documentación y errores
 
@@ -96,14 +96,23 @@ El panel Django anterior sigue disponible en `http://127.0.0.1:8000/panel/`. Ini
 
 ### Roles y permisos en la interfaz
 
-El RBAC es real y persistente en la base de datos: `UsuarioRol` permite varios roles por usuario con `activo` y `asignado_por`; `Recurso` es el catálogo normalizado de módulos; y `RolRecurso` (`rol_has_recurso`) materializa la relación N:M del diagrama entre roles y recursos. `Permiso` guarda las operaciones atómicas `recurso:accion` y `RolPermiso` las asigna al rol. Una solicitud se autoriza únicamente cuando el rol tiene tanto el recurso como la acción concedida; así, dar acceso a un módulo no convierte automáticamente una lectura en permisos de edición o borrado. `Usuario.rol` se conserva como rol principal para login y perfiles, mientras que `Usuario.roles` agrega roles adicionales M:N. Los roles personalizados están permitidos (el nombre ya no usa `choices`); solo los roles base `cliente`, `entrenador`, `terapeuta`, `recepcionista` y `administrador` tienen perfil asociado.
+El RBAC es real y persistente en la base de datos: `UsuarioRol` permite varios roles por usuario con `activo` y `asignado_por`; `Recurso` es el catálogo normalizado de módulos; y `RolRecurso` (`rol_has_recurso`) materializa la relación N:M del diagrama entre roles y recursos. `Permiso` guarda las operaciones atómicas `recurso:accion` y `RolPermiso` las asigna al rol. Una solicitud se autoriza únicamente cuando el rol tiene tanto el recurso como la acción concedida; así, dar acceso a un módulo no convierte automáticamente una lectura en permisos de edición o borrado. `Usuario.rol` se conserva como rol principal para login y perfiles, mientras que `Usuario.roles` agrega roles adicionales M:N. Los roles personalizados están permitidos (el nombre ya no usa `choices`); solo los roles base `cliente_personalizado`, `cliente_regular`, `entrenador`, `terapeuta`, `recepcionista` y `administrador` tienen perfil asociado (los dos de cliente comparten el perfil `Cliente`).
 
 El panel consume `/api/v1/roles/` (cada rol incluye sus códigos de permiso), `/api/v1/me/` (roles y permisos efectivos) y las acciones `PUT /api/v1/roles/{id}/permisos/` y `PATCH /api/v1/usuarios/{id}/roles/`; esta última acepta `rol_principal` para cambiar el rol principal junto con los adicionales (solo administradores). Ya no usa `localStorage`. Cada `ViewSet` declara su recurso y el servidor valida `recurso:accion` según el método HTTP en `backend/gym/permissions.py`, por lo que ocultar un botón no sustituye la autorización del backend.
 
 El RBAC por recurso se complementa con alcance por rol y propiedad, de modo que un permiso concedido no permite consultar datos ajenos por cambiar el identificador de la URL:
 
 - `administrador` y el personal de Django ven todos los recursos.
-- `cliente` solo ve su propio usuario, perfil, asignaciones, asistencias, entrenamientos, planes y notificaciones.
+- `cliente_personalizado` y `cliente_regular` solo ven su propio usuario, perfil, asignaciones, asistencias, entrenamientos, planes y notificaciones.
+
+#### Tipos de cliente
+
+| Rol | Para quién | Puede ver |
+| --- | --- | --- |
+| `cliente_personalizado` | Paga membresía + entrenador personalizado | Su perfil, asistencia, ejercicios, entrenamientos, planes de entrenamiento, su entrenador y terapeuta, plan de alimentación, comidas y registro de comidas |
+| `cliente_regular` | Paga solo la membresía del mes | Su perfil, asistencia, ejercicios, entrenamientos y su plan de entrenamiento (el plan general) |
+
+La matriz completa de cada rol está en `backend/gym/rbac_defaults.py`; `python backend\manage.py reiniciar_permisos` la vuelve a aplicar (con `--gimnasio codigo`, solo en ese gimnasio). El plan de un cliente regular no lleva entrenador y lo administra el administrador; el de un personalizado exige su entrenador asignado. `POST /api/v1/planes-entrenamiento/crear-para-varios/` crea el mismo plan para varios clientes en una transacción: `destino=regulares` (plan general, solo administrador) o `destino=clientes` con la lista `clientes`; cada cliente recibe su propia copia. `GET /api/v1/clientes/?tipo=personalizado|regular` filtra por tipo y cada cliente incluye `tipo`.
 - `entrenador` y `terapeuta` solo ven los clientes con una asignación activa y sus datos relacionados.
 - `recepcionista` ve los clientes y sus datos operativos; los campos clínicos (`objetivo`, `peso_kg`, `estatura_cm`, `fecha_nacimiento`) no se exponen ni se aceptan en sus ediciones.
 - Un usuario sin visibilidad sobre el registro recibe `404`; si carece del permiso de recurso recibe `403`. Nunca se filtra la existencia de datos ajenos.
@@ -138,7 +147,7 @@ La respuesta contiene `token`, `tipo_token` (`Bearer`) y `expira_at`. Incluya el
 Authorization: Bearer <token>
 ```
 
-Todos los recursos CRUD y `GET /api/v1/me/` requieren una sesión válida. La sesión dura 8 horas por defecto; puede cambiarla con `AUTH_TOKEN_TTL_HOURS`. Para cerrar sesión y revocar el token actual use `POST /api/v1/logout/`; para revocar todas las sesiones de la cuenta use `POST /api/v1/logout/all/`. El registro público de clientes está en `POST /api/v1/registro/` (público, crea la cuenta con rol `cliente` y devuelve una sesión igual que el login). Tanto el login como el registro están limitados por IP (`LOGIN_THROTTLE_RATE` y `REGISTRO_THROTTLE_RATE`) y responden `429` al superar el límite.
+Todos los recursos CRUD y `GET /api/v1/me/` requieren una sesión válida. La sesión dura 8 horas por defecto; puede cambiarla con `AUTH_TOKEN_TTL_HOURS`. Para cerrar sesión y revocar el token actual use `POST /api/v1/logout/`; para revocar todas las sesiones de la cuenta use `POST /api/v1/logout/all/`. El registro público de clientes está en `POST /api/v1/registro/` (público, crea la cuenta con rol `cliente_regular` y devuelve una sesión igual que el login). Tanto el login como el registro están limitados por IP (`LOGIN_THROTTLE_RATE` y `REGISTRO_THROTTLE_RATE`) y responden `429` al superar el límite.
 
 ## Endpoints
 

@@ -8,6 +8,24 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
 
 ### Agregado
 
+- **Dos tipos de cliente**, cada uno con su rol: `cliente_personalizado` (membresía + entrenador
+  personalizado, con plan de alimentación, registro de comidas y terapia) y `cliente_regular` (solo
+  la membresía del mes: plan general, ejercicios y asistencia; no registra comidas). Al crear un
+  cliente se elige el tipo; en *Clientes* se ve y se filtra, y se puede cambiar sin perder datos.
+- Plan general para los clientes regulares: el administrador lo arma una vez y cada cliente regular
+  recibe su propia copia, que luego se edita por separado. «Crear para varios» crea el mismo plan
+  personalizado para los clientes que se marquen (`POST /api/v1/planes-entrenamiento/crear-para-varios/`).
+- `python backend\manage.py reiniciar_permisos [--gimnasio codigo]` vuelve a la matriz de permisos
+  predeterminada (`gym/rbac_defaults.py`).
+
+### Cambiado
+
+- El rol `cliente` pasa a llamarse `cliente_personalizado`. La migración `0024` mueve a
+  `cliente_regular` a los clientes sin entrenador asignado y **reinicia los permisos** de los roles
+  del sistema en todos los gimnasios (los roles personalizados no se tocan).
+- El plan de entrenamiento de un cliente regular no lleva entrenador (`entrenador` admite vacío).
+- El registro público crea la cuenta como `cliente_regular`.
+
 - Planes de entrenamiento: el entrenador y el administrador arman cada día agregando **varios
   ejercicios a la vez** desde un selector múltiple. Cada ejercicio tiene sus series y repeticiones
   editables (más peso, descanso e indicaciones opcionales), se puede reordenar o quitar, y el día
