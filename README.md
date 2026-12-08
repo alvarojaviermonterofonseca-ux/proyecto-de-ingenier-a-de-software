@@ -132,11 +132,11 @@ Los listados de usuarios usan un DTO ligero con rol y perfil resumido; el detall
 
 ## Inicio de sesión
 
-Envía el correo y la contraseña a `POST /api/v1/login/`. Si las credenciales son válidas y la cuenta y su rol están activos, la respuesta incluye los datos públicos del usuario y un token de sesión. Las contraseñas, sus hashes y el token en texto plano nunca se almacenan juntos en la base de datos.
+Envía a `POST /api/v1/login/` el `identificador` (correo, nombre de usuario o teléfono) y la contraseña. El teléfono se compara solo por sus dígitos, así que `+57 300 555 0101`, `573005550101` y `300 555 0101` sirven igual; por eso cada teléfono pertenece a una sola cuenta. Los clientes anteriores pueden seguir enviando `correo` en lugar de `identificador`. Si las credenciales son válidas y la cuenta y su rol están activos, la respuesta incluye los datos públicos del usuario y un token de sesión. Las contraseñas, sus hashes y el token en texto plano nunca se almacenan juntos en la base de datos.
 
 ```json
 {
-  "correo": "ana@example.com",
+  "identificador": "ana@example.com",
   "contrasena": "UnaClaveSegura123"
 }
 ```
@@ -148,6 +148,13 @@ Authorization: Bearer <token>
 ```
 
 Todos los recursos CRUD y `GET /api/v1/me/` requieren una sesión válida. La sesión dura 8 horas por defecto; puede cambiarla con `AUTH_TOKEN_TTL_HOURS`. Para cerrar sesión y revocar el token actual use `POST /api/v1/logout/`; para revocar todas las sesiones de la cuenta use `POST /api/v1/logout/all/`. El registro público de clientes está en `POST /api/v1/registro/` (público, crea la cuenta con rol `cliente_regular` y devuelve una sesión igual que el login). Tanto el login como el registro están limitados por IP (`LOGIN_THROTTLE_RATE` y `REGISTRO_THROTTLE_RATE`) y responden `429` al superar el límite.
+
+### Recuperar la contraseña y verificar el teléfono
+
+- `POST /api/v1/recuperar-contrasena/` con `{"correo": ...}` envía un código de 6 dígitos al correo. La respuesta es la misma exista o no la cuenta, y solo se manda un código por minuto (límite por IP: `RECUPERACION_THROTTLE_RATE`, 10/hora por defecto).
+- `POST /api/v1/recuperar-contrasena/confirmar/` con `correo`, `codigo` y `contrasena` cambia la contraseña y cierra todas las sesiones de la cuenta. El código vence en 15 minutos, sirve una sola vez y se anula tras 5 intentos fallidos; en la base solo se guarda su HMAC.
+- Al crear una cuenta (registro público o alta del administrador) se envía un correo de bienvenida y, si tiene teléfono, un código por WhatsApp. `POST /api/v1/me/telefono/enviar-codigo/` pide otro y `POST /api/v1/me/telefono/verificar/` con `{"codigo": ...}` lo confirma; `GET /api/v1/me/` devuelve `telefono_verificado`. Cambiar el teléfono obliga a verificarlo de nuevo.
+- Correo: en desarrollo se imprime en la consola del servidor; para Gmail usa SMTP con una contraseña de aplicación (ver `backend/.env.example`). WhatsApp todavía no tiene proveedor: `WHATSAPP_BACKEND` apunta por defecto a `gym.mensajeria.WhatsAppConsola`, que imprime el mensaje en la consola; para conectar un proveedor basta una clase con el método `enviar(telefono, mensaje)`.
 
 ## Endpoints
 
@@ -172,6 +179,7 @@ La cascada se ejecuta en una transacción y es idempotente:
 - Al borrar un `PlanEntrenamiento` se eliminan físicamente sus filas de ejercicios. Al borrar un `PlanAlimentacion` se desactivan sus comidas; los registros de comida se conservan como historial.
 
 - `POST /api/v1/login/` (público), `POST /api/v1/registro/` (público), `POST /api/v1/logout/` y `GET /api/v1/me/`
+- `POST /api/v1/recuperar-contrasena/` y `.../confirmar/` (públicos), `POST /api/v1/me/telefono/enviar-codigo/` y `POST /api/v1/me/telefono/verificar/`
 - `GET /api/v1/resumen/` (indicadores del panel, incluido `visitas_semana` y `asistencia_abierta` del cliente) y `GET /api/v1/conteos/` (total por recurso para los distintivos del menú, calculado con el mismo alcance y borrado lógico que cada listado)
 
 - `/api/v1/roles/`, `/api/v1/permisos/`, `/api/v1/roles-permisos/`, `/api/v1/usuarios/`, `/api/v1/usuarios-roles/`
