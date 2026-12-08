@@ -5,6 +5,10 @@ from rest_framework.permissions import AllowAny
 from rest_framework.routers import DefaultRouter
 
 from .views import (
+    ConfirmarRecuperacionView,
+    EnviarCodigoTelefonoView,
+    RecuperarContrasenaView,
+    VerificarTelefonoView,
     AdministradorViewSet,
     AlertaViewSet,
     AsistenciaViewSet,
@@ -97,6 +101,14 @@ router.register("alertas", AlertaViewSet, basename="alerta")
 urlpatterns = [
     path("login/", LoginView.as_view(), name="login"),
     path("registro/", RegistroView.as_view(), name="registro"),
+    path("recuperar-contrasena/", RecuperarContrasenaView.as_view(), name="recuperar-contrasena"),
+    path(
+        "recuperar-contrasena/confirmar/",
+        ConfirmarRecuperacionView.as_view(),
+        name="recuperar-contrasena-confirmar",
+    ),
+    path("me/telefono/enviar-codigo/", EnviarCodigoTelefonoView.as_view(), name="telefono-enviar-codigo"),
+    path("me/telefono/verificar/", VerificarTelefonoView.as_view(), name="telefono-verificar"),
     path("logout/", LogoutView.as_view(), name="logout"),
     path("logout/all/", LogoutAllView.as_view(), name="logout-all"),
     path("me/", PerfilActualView.as_view(), name="perfil-actual"),

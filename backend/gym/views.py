@@ -29,7 +29,10 @@ from rest_framework.response import Response
 from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 
+from .mensajeria import enviar_codigo_recuperacion, enviar_codigo_telefono
 from .models import (
+    CodigoVerificacion,
+    normalizar_correo,
     ROLES_CLIENTE,
     atributo_perfil,
     es_rol_cliente,
@@ -88,6 +91,10 @@ from .scoping import (
 from .resource_aliases import get_all_aliases, get_alias, resolve_name, set_alias
 from .resources import RECURSOS_API, RECURSOS_MENU
 from .serializers import (
+    ConfirmarRecuperacionSerializer,
+    RecuperarContrasenaSerializer,
+    VerificarTelefonoSerializer,
+    usuarios_que_pueden_entrar,
     PlanParaVariosSerializer,
     AdministradorSerializer,
     AlertaSerializer,
@@ -412,6 +419,112 @@ class CambiarContrasenaView(APIView):
         sesiones.delete()
         registrar_evento(request, "cambiar-contrasena", "usuarios", objeto=usuario)
         return Response({"mensaje": "Contraseña actualizada correctamente."})
+
+
+class RecuperarContrasenaView(APIView):
+    """Paso 1: envía un código de 6 dígitos al correo registrado.
+
+    Responde lo mismo exista o no la cuenta, para no revelar qué correos están
+    registrados. Entre dos envíos a la misma cuenta debe pasar un minuto.
+    """
+
+    authentication_classes = []
+    permission_classes = [AllowAny]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "recuperacion"
+
+    MENSAJE = (
+        "Si el correo está registrado, te enviamos un código para restablecer la contraseña. "
+        "Revisa tu bandeja de entrada y la carpeta de spam."
+    )
+
+    @extend_schema(
+        request=RecuperarContrasenaSerializer,
+        responses={200: OpenApiResponse(description="Mensaje genérico.")},
+        auth=[],
+    )
+    def post(self, request):
+        entrada = RecuperarContrasenaSerializer(data=request.data)
+        entrada.is_valid(raise_exception=True)
+        usuario = (
+            usuarios_que_pueden_entrar()
+            .filter(correo=normalizar_correo(entrada.validated_data["correo"]))
+            .first()
+        )
+        if usuario is not None:
+            enviar_codigo_recuperacion(usuario)
+        return Response({"mensaje": self.MENSAJE})
+
+
+class ConfirmarRecuperacionView(APIView):
+    """Paso 2: con el código correcto se fija la nueva contraseña."""
+
+    authentication_classes = []
+    permission_classes = [AllowAny]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "recuperacion"
+
+    @extend_schema(
+        request=ConfirmarRecuperacionSerializer,
+        responses={200: OpenApiResponse(description="Contraseña restablecida.")},
+        auth=[],
+    )
+    def post(self, request):
+        entrada = ConfirmarRecuperacionSerializer(data=request.data)
+        entrada.is_valid(raise_exception=True)
+        usuario = entrada.validated_data["usuario"]
+        with transaction.atomic():
+            usuario.set_password(entrada.validated_data["contrasena"])
+            usuario.save(update_fields=["contrasena_hash", "updated_at"])
+            # Quien tenga una sesión abierta con la contraseña anterior sale.
+            usuario.sesiones.all().delete()
+        registrar_evento(request, "recuperar-contrasena", "usuarios", objeto=usuario)
+        return Response({"mensaje": "Contraseña restablecida. Ya puedes ingresar con la nueva."})
+
+
+class EnviarCodigoTelefonoView(APIView):
+    """Envía por WhatsApp un código para verificar el teléfono del usuario."""
+
+    permission_classes = [IsAuthenticated]
+
+    @extend_schema(request=None, responses={200: OpenApiResponse(description="Código enviado.")})
+    def post(self, request):
+        usuario = request.user
+        if not isinstance(usuario, Usuario) or not usuario.telefono_normalizado:
+            raise ValidationError({"telefono": "Agrega un teléfono a tu cuenta para verificarlo."})
+        if usuario.telefono_verificado_at:
+            return Response({"mensaje": "Tu teléfono ya está verificado.", "enviado": False})
+        if not CodigoVerificacion.puede_reenviar(usuario, CodigoVerificacion.Proposito.VERIFICAR_TELEFONO):
+            raise ValidationError({"codigo": "Espera un minuto antes de pedir otro código."})
+        if not enviar_codigo_telefono(usuario):
+            raise ValidationError(
+                {"telefono": "No se pudo enviar el WhatsApp. Revisa que el número tenga WhatsApp."}
+            )
+        return Response({"mensaje": "Te enviamos un código por WhatsApp.", "enviado": True})
+
+
+class VerificarTelefonoView(APIView):
+    """Confirma el teléfono con el código recibido por WhatsApp."""
+
+    permission_classes = [IsAuthenticated]
+
+    @extend_schema(
+        request=VerificarTelefonoSerializer,
+        responses={200: OpenApiResponse(description="Teléfono verificado.")},
+    )
+    def post(self, request):
+        usuario = request.user
+        if not isinstance(usuario, Usuario):
+            raise ValidationError({"telefono": "Solo las cuentas del gimnasio verifican su teléfono."})
+        entrada = VerificarTelefonoSerializer(data=request.data)
+        entrada.is_valid(raise_exception=True)
+        if not CodigoVerificacion.verificar(
+            usuario, CodigoVerificacion.Proposito.VERIFICAR_TELEFONO, entrada.validated_data["codigo"]
+        ):
+            raise ValidationError({"codigo": "El código no es válido o ya venció. Pide uno nuevo."})
+        usuario.telefono_verificado_at = timezone.now()
+        usuario.save(update_fields=["telefono_verificado_at", "updated_at"])
+        return Response({"mensaje": "Teléfono verificado.", "telefono_verificado": True})
 
 
 class PerfilActualDetalleView(APIView):

@@ -23,6 +23,8 @@ from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import extend_schema_field
 
 from .models import (
+    CodigoVerificacion,
+    normalizar_telefono,
     atributo_perfil,
     es_rol_cliente,
     validar_musculos,
@@ -56,7 +58,9 @@ from .models import (
     Usuario,
     UsuarioRol,
     normalizar_correo,
+    normalizar_username,
 )
+from .mensajeria import enviar_bienvenida
 from .permissions import es_administrador
 from .tenancy import es_plataforma, filtrar_por_gimnasio, gimnasio_id_de
 
@@ -1012,6 +1016,7 @@ class UsuarioReadSerializer(PerfilResumenMixin, serializers.ModelSerializer):
     permisos = serializers.SerializerMethodField(read_only=True)
     perfil_detalle = serializers.SerializerMethodField(read_only=True)
     es_administrador = serializers.SerializerMethodField(read_only=True)
+    telefono_verificado = serializers.SerializerMethodField(read_only=True)
 
     class Meta:
         model = Usuario
@@ -1027,12 +1032,17 @@ class UsuarioReadSerializer(PerfilResumenMixin, serializers.ModelSerializer):
             "username",
             "correo",
             "telefono",
+            "telefono_verificado",
             "is_active",
             "created_at",
             "updated_at",
             "perfil_detalle",
         )
         read_only_fields = fields
+
+    @extend_schema_field(serializers.BooleanField())
+    def get_telefono_verificado(self, usuario):
+        return usuario.telefono_verificado_at is not None
 
     def _contexto_gimnasio(self, usuario):
         return {**self.context, "gimnasio_id": usuario.gimnasio_id}
@@ -1244,6 +1254,7 @@ class UsuarioCreateSerializer(
                         {"perfil": error.message_dict}
                     ) from error
                 perfil.save()
+            transaction.on_commit(lambda: enviar_bienvenida(usuario))
         return usuario
 
 
@@ -1480,30 +1491,95 @@ class RegistroPublicoSerializer(serializers.Serializer):
             perfil = Cliente(usuario=usuario, **datos_perfil)
             validar_modelo(perfil)
             perfil.save()
+            transaction.on_commit(lambda: enviar_bienvenida(usuario))
         return usuario
 
 
+def usuarios_que_pueden_entrar():
+    return Usuario.objects.select_related("rol", "gimnasio").filter(
+        is_active=True,
+        deleted_at__isnull=True,
+        rol__is_active=True,
+        gimnasio__is_active=True,
+        gimnasio__deleted_at__isnull=True,
+    )
+
+
+def buscar_usuario_por_identificador(identificador):
+    """Usuario activo por correo, nombre de usuario o teléfono (en ese orden).
+
+    El teléfono se compara solo por sus dígitos; si se escribe sin indicativo
+    (``3005550001`` en vez de ``+57 300 555 0001``) se acepta cuando coincide
+    con una sola cuenta.
+    """
+    identificador = (identificador or "").strip()
+    if not identificador:
+        return None
+    candidatos = usuarios_que_pueden_entrar()
+    if "@" in identificador:
+        return candidatos.filter(correo=normalizar_correo(identificador)).first()
+    usuario = candidatos.filter(username=normalizar_username(identificador)).first()
+    if usuario is not None:
+        return usuario
+    digitos = normalizar_telefono(identificador)
+    if not digitos or len(digitos) < 7:
+        return None
+    usuario = candidatos.filter(telefono_normalizado=digitos).first()
+    if usuario is not None:
+        return usuario
+    parecidos = list(candidatos.filter(telefono_normalizado__endswith=digitos)[:2])
+    return parecidos[0] if len(parecidos) == 1 else None
+
+
 class LoginSerializer(serializers.Serializer):
-    correo = serializers.EmailField()
+    identificador = serializers.CharField(
+        max_length=191,
+        required=False,
+        help_text="Correo, nombre de usuario o teléfono.",
+    )
+    # Compatibilidad: clientes anteriores envían ``correo``.
+    correo = serializers.CharField(max_length=191, required=False)
     contrasena = serializers.CharField(trim_whitespace=False, write_only=True)
 
     def validate(self, attrs):
-        usuario = (
-            Usuario.objects.select_related("rol", "gimnasio")
-            .filter(
-                correo=normalizar_correo(attrs["correo"]),
-                is_active=True,
-                deleted_at__isnull=True,
-                rol__is_active=True,
-                gimnasio__is_active=True,
-                gimnasio__deleted_at__isnull=True,
+        identificador = attrs.get("identificador") or attrs.get("correo")
+        if not identificador:
+            raise serializers.ValidationError(
+                {"identificador": "Escribe tu correo, usuario o teléfono."}
             )
-            .first()
-        )
+        usuario = buscar_usuario_por_identificador(identificador)
         if usuario is None or not usuario.check_password(attrs["contrasena"]):
             raise LoginFailed()
         attrs["usuario"] = usuario
         return attrs
+
+
+class RecuperarContrasenaSerializer(serializers.Serializer):
+    correo = serializers.EmailField(max_length=191)
+
+
+class ConfirmarRecuperacionSerializer(serializers.Serializer):
+    correo = serializers.EmailField(max_length=191)
+    codigo = serializers.CharField(max_length=12)
+    contrasena = serializers.CharField(write_only=True, min_length=8, trim_whitespace=False)
+
+    MENSAJE_INVALIDO = "El código no es válido o ya venció. Pide uno nuevo."
+
+    def validate(self, attrs):
+        usuario = usuarios_que_pueden_entrar().filter(correo=normalizar_correo(attrs["correo"])).first()
+        if usuario is None:
+            raise serializers.ValidationError({"codigo": self.MENSAJE_INVALIDO})
+        validar_contrasena_django(attrs["contrasena"], usuario)
+        if not CodigoVerificacion.verificar(
+            usuario, CodigoVerificacion.Proposito.RECUPERAR_CONTRASENA, attrs["codigo"]
+        ):
+            raise serializers.ValidationError({"codigo": self.MENSAJE_INVALIDO})
+        attrs["usuario"] = usuario
+        return attrs
+
+
+class VerificarTelefonoSerializer(serializers.Serializer):
+    codigo = serializers.CharField(max_length=12)
 
 
 class ClienteEntrenadorSerializer(ModeloValidadoSerializer):

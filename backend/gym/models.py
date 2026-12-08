@@ -39,6 +39,12 @@ def normalizar_username(valor):
     return (normalizar_texto_opcional(valor) or "").lower() or None
 
 
+def normalizar_telefono(valor):
+    """Solo los dígitos del teléfono: ``+57 300-555 0001`` -> ``573005550001``."""
+    digitos = "".join(caracter for caracter in str(valor or "") if caracter.isdigit())
+    return digitos or None
+
+
 def _valor_con_sufijo(valor, sufijo, max_length):
     if not valor:
         return valor
@@ -780,6 +786,10 @@ class Usuario(ModeloAuditable):
     # Nunca se expone a través del serializer: usa set_password/check_password.
     contrasena_hash = models.CharField(max_length=255)
     telefono = models.CharField(max_length=30, null=True, blank=True)
+    # Dígitos del teléfono: lo hace único y permite iniciar sesión con él.
+    telefono_normalizado = models.CharField(max_length=30, null=True, blank=True, unique=True, editable=False)
+    # Se marca al confirmar el código enviado por WhatsApp; se borra si cambia el teléfono.
+    telefono_verificado_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         db_table = "usuarios"
@@ -807,24 +817,56 @@ class Usuario(ModeloAuditable):
         self.correo = normalizar_correo(self.correo)
         self.username = normalizar_username(self.username)
         self.telefono = normalizar_texto_opcional(self.telefono)
+        self.telefono_normalizado = self._telefono_normalizado()
+        if self.telefono_normalizado:
+            repetido = Usuario.objects.filter(telefono_normalizado=self.telefono_normalizado)
+            if self.pk:
+                repetido = repetido.exclude(pk=self.pk)
+            if repetido.exists():
+                raise ValidationError({"telefono": "Ya existe una cuenta registrada con este teléfono."})
+
+    def validate_unique(self, exclude=None):
+        # ``clean`` ya informa el teléfono repetido sobre el campo que se ve.
+        return super().validate_unique(exclude={*(exclude or ()), "telefono_normalizado"})
+
+    def _telefono_normalizado(self):
+        # Una cuenta eliminada libera su teléfono para una cuenta nueva.
+        return None if self.deleted_at else normalizar_telefono(self.telefono)
+
+    @classmethod
+    def from_db(cls, db, field_names, values):
+        instancia = super().from_db(db, field_names, values)
+        instancia._telefono_cargado = instancia.__dict__.get("telefono_normalizado")
+        return instancia
 
     def save(self, *args, **kwargs):
         self.nombre = (self.nombre or "").strip()
         self.correo = normalizar_correo(self.correo)
         self.username = normalizar_username(self.username)
         self.telefono = normalizar_texto_opcional(self.telefono)
+        self.telefono_normalizado = self._telefono_normalizado()
+        anterior = getattr(self, "_telefono_cargado", self.telefono_normalizado)
+        if self.telefono_normalizado != anterior and self.telefono_verificado_at:
+            # Un teléfono nuevo hay que volver a verificarlo.
+            self.telefono_verificado_at = None
+            campos = kwargs.get("update_fields")
+            if campos is not None and "telefono_verificado_at" not in campos:
+                kwargs["update_fields"] = [*campos, "telefono_verificado_at"]
         if not self.gimnasio_id:
             self.gimnasio_id = Gimnasio.unico_activo_id()
             if not self.gimnasio_id:
                 raise ValidationError(
                     {"gimnasio": "Indique a qué gimnasio pertenece el usuario."}
                 )
-        return super().save(*args, **kwargs)
+        resultado = super().save(*args, **kwargs)
+        self._telefono_cargado = self.telefono_normalizado
+        return resultado
 
     def liberar_restricciones_unicas(self):
         return {
             "correo": correo_liberado(self.correo, self.pk),
             "username": _valor_con_sufijo(self.username, f"__eliminado_{self.pk}", 100),
+            "telefono_normalizado": None,
         }
 
     def propagar_borrado_logico(self):
@@ -1037,6 +1079,101 @@ class Sesion(models.Model):
             expira_at=ahora + timedelta(hours=settings.AUTH_TOKEN_TTL_HOURS),
         )
         return token, sesion
+
+
+class CodigoVerificacion(models.Model):
+    """Código numérico de un solo uso (recuperar contraseña, verificar teléfono).
+
+    Solo se guarda un HMAC del código con ``SECRET_KEY``: quien lea la base no
+    puede recuperarlo ni probar los 10^6 valores sin la clave. Cada código
+    admite pocos intentos y emitir uno nuevo anula los anteriores.
+    """
+
+    class Proposito(models.TextChoices):
+        RECUPERAR_CONTRASENA = "recuperar_contrasena", "Recuperar contraseña"
+        VERIFICAR_TELEFONO = "verificar_telefono", "Verificar teléfono"
+
+    VIGENCIA = timedelta(minutes=15)
+    MAX_INTENTOS = 5
+    # Tiempo mínimo entre dos envíos al mismo usuario para el mismo fin.
+    ESPERA_REENVIO = timedelta(seconds=60)
+
+    id = models.BigAutoField(primary_key=True)
+    usuario = models.ForeignKey(
+        Usuario, on_delete=models.CASCADE, related_name="codigos_verificacion", db_column="usuario_id"
+    )
+    proposito = models.CharField(max_length=30, choices=Proposito.choices)
+    codigo_hash = models.CharField(max_length=64)
+    # Correo o teléfono al que se envió.
+    destino = models.CharField(max_length=191)
+    intentos = models.PositiveSmallIntegerField(default=0)
+    expira_at = models.DateTimeField()
+    usado_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "codigos_verificacion"
+        indexes = [
+            models.Index(fields=["usuario", "proposito", "usado_at"], name="idx_codigo_usuario_fin"),
+        ]
+        ordering = ["-created_at", "-id"]
+
+    @staticmethod
+    def _hash(usuario_id, proposito, codigo):
+        import hmac
+
+        mensaje = f"{usuario_id}:{proposito}:{codigo}".encode()
+        return hmac.new(settings.SECRET_KEY.encode(), mensaje, hashlib.sha256).hexdigest()
+
+    @classmethod
+    def vigentes(cls, usuario, proposito):
+        return cls.objects.filter(
+            usuario=usuario, proposito=proposito, usado_at__isnull=True, expira_at__gt=timezone.now()
+        )
+
+    @classmethod
+    def puede_reenviar(cls, usuario, proposito):
+        limite = timezone.now() - cls.ESPERA_REENVIO
+        return not cls.objects.filter(usuario=usuario, proposito=proposito, created_at__gt=limite).exists()
+
+    @classmethod
+    def emitir(cls, usuario, proposito, destino):
+        """Anula los códigos anteriores y devuelve uno nuevo de 6 dígitos (en claro)."""
+        ahora = timezone.now()
+        codigo = f"{secrets.randbelow(10**6):06d}"
+        with transaction.atomic():
+            cls.vigentes(usuario, proposito).update(usado_at=ahora)
+            cls.objects.create(
+                usuario=usuario,
+                proposito=proposito,
+                destino=destino,
+                codigo_hash=cls._hash(usuario.pk, proposito, codigo),
+                expira_at=ahora + cls.VIGENCIA,
+            )
+        return codigo
+
+    @classmethod
+    def verificar(cls, usuario, proposito, codigo):
+        """Consume el código si es correcto. Cada fallo cuenta un intento."""
+        import hmac
+
+        codigo = "".join(caracter for caracter in str(codigo or "") if caracter.isdigit())
+        with transaction.atomic():
+            registro = cls.vigentes(usuario, proposito).select_for_update().first()
+            if registro is None or registro.intentos >= cls.MAX_INTENTOS:
+                return False
+            if not codigo or not hmac.compare_digest(
+                registro.codigo_hash, cls._hash(usuario.pk, proposito, codigo)
+            ):
+                registro.intentos += 1
+                registro.save(update_fields=["intentos"])
+                return False
+            registro.usado_at = timezone.now()
+            registro.save(update_fields=["usado_at"])
+        return True
+
+    def __str__(self):
+        return f"{self.usuario_id} · {self.proposito}"
 
 
 # Roles cuyo perfil es ``Cliente``. Ambos comparten el mismo perfil y el mismo
