@@ -63,6 +63,24 @@ Mantén las variables `DB_ENGINE` y `DB_NAME` definidas en la misma terminal don
 
 La API queda disponible en `http://127.0.0.1:8000/api/v1/`; las respuestas de datos son JSON y el navegador de DRF solo se muestra cuando se solicita HTML. La migración crea los cinco roles del esquema (`cliente_personalizado`, `cliente_regular`, `entrenador`, `terapeuta`, `recepcionista` y `administrador`).
 
+### Superusuario y panel de plataforma
+
+El superusuario de Django administra la plataforma: crea los gimnasios y su primer administrador. No pertenece a ningún gimnasio y los administradores de los gimnasios no lo ven ni ven su panel.
+
+1. Crea el superusuario (pide usuario, correo y contraseña):
+
+   ```powershell
+   python backend\manage.py createsuperuser
+   ```
+
+2. Inicia sesión en `http://127.0.0.1:8000/app/` con ese **nombre de usuario** (o su correo) y la contraseña. La app te lleva a **Plataforma** (`/app/plataforma`), la única pantalla que ve el superusuario.
+3. Pulsa **Nuevo gimnasio**: escribe los datos del gimnasio, marca su ubicación en el mapa (clic en el mapa o «Usar mi ubicación») y los datos del primer administrador con su contraseña.
+4. Al guardar aparece el **código del gimnasio**, generado al azar (6 caracteres, por ejemplo `229SR9`). Entrégalo al gimnasio: sus clientes lo escriben al crear su cuenta. El administrador recibe un correo de bienvenida y ya puede entrar.
+
+Desde la misma tabla se edita un gimnasio (datos y ubicación), se agrega otro administrador y se activa o desactiva (desactivado, nadie de ese gimnasio puede iniciar sesión). El mapa usa Leaflet con mapas de OpenStreetMap, sin clave de API. La misma información sigue disponible en `/admin/`, y `crear_gimnasio`/`crear_administrador_gym` siguen funcionando desde la terminal.
+
+API (solo superusuario; cualquier `Usuario` recibe 403): `GET/POST /api/v1/plataforma/gimnasios/`, `GET/PATCH /api/v1/plataforma/gimnasios/{id}/` y `POST /api/v1/plataforma/gimnasios/{id}/administradores/`. El POST de creación recibe `{"gimnasio": {...}, "administrador": {...}}`; `latitud` y `longitud` van en grados decimales con hasta 6 decimales, las dos o ninguna.
+
 ## Versionado, documentación y errores
 
 - La versión canónica de la API es `/api/v1/`. La ruta `/api/` se mantiene como alias de compatibilidad para el panel y clientes antiguos.

@@ -1,0 +1,247 @@
+.platform {
+  min-height: 100vh;
+  background: var(--gc-bg, var(--gc-surface-2));
+}
+
+.platform__bar {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.85rem clamp(1rem, 3vw, 2.25rem);
+  border-bottom: 1px solid var(--gc-border);
+  background: var(--gc-surface);
+}
+
+.platform__brand {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+}
+
+.platform__brand strong {
+  display: block;
+  color: var(--gc-ink);
+  font-size: 0.95rem;
+}
+
+.platform__brand small {
+  color: var(--gc-primary);
+  font-size: 0.7rem;
+  font-weight: 750;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.platform__mark {
+  display: grid;
+  width: 2.3rem;
+  height: 2.3rem;
+  place-items: center;
+  border-radius: 0.8rem;
+  color: #fff;
+  background: var(--gc-primary);
+}
+
+.platform__actions {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.platform__who {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  color: var(--gc-ink-soft);
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.platform__content {
+  display: grid;
+  gap: 1.25rem;
+  width: min(1200px, 100%);
+  margin: 0 auto;
+  padding: clamp(1rem, 3vw, 2rem);
+}
+
+.platform__heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.platform__heading h1 {
+  margin: 0.2rem 0 0.35rem;
+  color: var(--gc-ink);
+  font-size: clamp(1.4rem, 2.5vw, 1.9rem);
+}
+
+.platform__heading p {
+  max-width: 60ch;
+  margin: 0;
+  color: var(--gc-muted);
+  font-size: 0.9rem;
+  line-height: 1.5;
+}
+
+.eyebrow {
+  color: var(--gc-primary);
+  font-size: 0.72rem;
+  font-weight: 750;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.platform__stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1rem;
+}
+
+.platform__stat {
+  display: grid;
+  gap: 0.3rem;
+}
+
+.platform__stat span {
+  color: var(--gc-muted);
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+
+.platform__stat strong {
+  color: var(--gc-ink);
+  font-size: 1.6rem;
+}
+
+.section-header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 0.9rem;
+}
+
+.section-header h3 {
+  margin: 0;
+  color: var(--gc-ink);
+  font-size: 1rem;
+}
+
+.hint {
+  margin: 0 0 0.6rem;
+  color: var(--gc-muted);
+  font-size: 0.8rem;
+}
+
+.platform__muted {
+  color: var(--gc-muted);
+  font-size: 0.76rem;
+}
+
+.platform__code {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.25rem 0.55rem;
+  border: 1px dashed var(--gc-border);
+  border-radius: 0.5rem;
+  color: var(--gc-ink);
+  background: var(--gc-surface-2);
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 0.85rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  cursor: pointer;
+}
+
+.platform__code:hover {
+  border-color: var(--gc-primary);
+  color: var(--gc-primary);
+}
+
+.platform__code--big {
+  justify-self: center;
+  padding: 0.7rem 1.1rem;
+  font-size: 1.8rem;
+}
+
+.platform__link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  color: var(--gc-primary);
+  font-weight: 600;
+}
+
+.platform__name {
+  min-width: 11rem;
+}
+
+.platform__row-actions {
+  white-space: nowrap;
+  text-align: right;
+}
+
+.platform__form-title {
+  margin: 1.2rem 0 0.7rem;
+  color: var(--gc-ink);
+  font-size: 0.9rem;
+}
+
+.platform__form-title:first-of-type {
+  margin-top: 0.4rem;
+}
+
+.platform__coords {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.75rem;
+  margin-top: 0.75rem;
+}
+
+.platform__coords .field {
+  flex: 1 1 9rem;
+}
+
+.platform__created {
+  display: grid;
+  gap: 0.9rem;
+  text-align: center;
+}
+
+.platform__created p {
+  margin: 0;
+}
+
+.field-optional {
+  color: var(--gc-muted);
+  font-weight: 500;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+@media (max-width: 720px) {
+  .platform__stats {
+    grid-template-columns: 1fr;
+  }
+
+  .platform__who {
+    display: none;
+  }
+}

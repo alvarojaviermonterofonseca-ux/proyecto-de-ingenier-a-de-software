@@ -4,6 +4,12 @@ from django.urls import path
 from rest_framework.permissions import AllowAny
 from rest_framework.routers import DefaultRouter
 
+from .plataforma import (
+    AdministradoresGimnasioView,
+    GimnasioPlataformaDetalleView,
+    GimnasiosPlataformaView,
+)
+
 from .views import (
     ConfirmarRecuperacionView,
     EnviarCodigoTelefonoView,
@@ -100,6 +106,17 @@ router.register("alertas", AlertaViewSet, basename="alerta")
 
 urlpatterns = [
     path("login/", LoginView.as_view(), name="login"),
+    path("plataforma/gimnasios/", GimnasiosPlataformaView.as_view(), name="plataforma-gimnasios"),
+    path(
+        "plataforma/gimnasios/<int:pk>/",
+        GimnasioPlataformaDetalleView.as_view(),
+        name="plataforma-gimnasio-detalle",
+    ),
+    path(
+        "plataforma/gimnasios/<int:pk>/administradores/",
+        AdministradoresGimnasioView.as_view(),
+        name="plataforma-gimnasio-administradores",
+    ),
     path("registro/", RegistroView.as_view(), name="registro"),
     path("recuperar-contrasena/", RecuperarContrasenaView.as_view(), name="recuperar-contrasena"),
     path(

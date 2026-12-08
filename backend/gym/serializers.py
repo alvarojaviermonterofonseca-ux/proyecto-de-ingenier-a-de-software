@@ -1548,10 +1548,50 @@ class LoginSerializer(serializers.Serializer):
                 {"identificador": "Escribe tu correo, usuario o teléfono."}
             )
         usuario = buscar_usuario_por_identificador(identificador)
-        if usuario is None or not usuario.check_password(attrs["contrasena"]):
+        attrs["usuario"] = attrs["plataforma"] = None
+        if usuario is None:
+            # El superusuario de Django no es un ``Usuario``: entra al panel de
+            # plataforma con su nombre de usuario (o correo) de /admin/.
+            superusuario = buscar_superusuario(identificador)
+            if superusuario is not None and superusuario.check_password(attrs["contrasena"]):
+                attrs["plataforma"] = superusuario
+                return attrs
+            raise LoginFailed()
+        if not usuario.check_password(attrs["contrasena"]):
             raise LoginFailed()
         attrs["usuario"] = usuario
         return attrs
+
+
+def buscar_superusuario(identificador):
+    from django.contrib.auth import get_user_model
+
+    valor = (identificador or "").strip()
+    if not valor:
+        return None
+    activos = get_user_model().objects.filter(is_active=True, is_staff=True, is_superuser=True)
+    campo = "email__iexact" if "@" in valor else "username"
+    encontrados = list(activos.filter(**{campo: valor})[:2])
+    return encontrados[0] if len(encontrados) == 1 else None
+
+
+def datos_de_plataforma(usuario):
+    """Lo que la app necesita del superusuario: no tiene gimnasio, rol ni permisos."""
+    return {
+        "id": usuario.pk,
+        "username": usuario.get_username(),
+        "nombre": usuario.get_full_name() or usuario.get_username(),
+        "correo": usuario.email,
+        "telefono": None,
+        "es_administrador": False,
+        "es_plataforma": True,
+        "rol_detalle": None,
+        "roles_detalle": [],
+        "roles_efectivos": [],
+        "permisos": [],
+        "permisos_efectivos": [],
+        "perfil_detalle": None,
+    }
 
 
 class RecuperarContrasenaSerializer(serializers.Serializer):

@@ -5,7 +5,7 @@ from drf_spectacular.extensions import OpenApiAuthenticationExtension
 from rest_framework import authentication
 from rest_framework.exceptions import AuthenticationFailed
 
-from gym.models import Sesion
+from gym.models import Sesion, SesionPlataforma
 
 
 class UsuarioTokenAuthentication(authentication.BaseAuthentication):
@@ -28,7 +28,7 @@ class UsuarioTokenAuthentication(authentication.BaseAuthentication):
             .first()
         )
         if sesion is None:
-            raise AuthenticationFailed("El token no es válido o ya expiró.")
+            return self._sesion_plataforma(partes[1])
 
         usuario = sesion.usuario
         if not usuario.is_active or usuario.deleted_at is not None or not usuario.rol.is_active:
@@ -37,6 +37,21 @@ class UsuarioTokenAuthentication(authentication.BaseAuthentication):
         if not gimnasio.is_active or gimnasio.deleted_at is not None:
             raise AuthenticationFailed("El gimnasio de esta cuenta no está activo.")
 
+        return usuario, sesion
+
+    @staticmethod
+    def _sesion_plataforma(token):
+        """Token del superusuario de Django (panel de plataforma de la app)."""
+        sesion = (
+            SesionPlataforma.objects.select_related("usuario")
+            .filter(token_hash=Sesion.hash_token(token), expira_at__gt=timezone.now())
+            .first()
+        )
+        if sesion is None:
+            raise AuthenticationFailed("El token no es válido o ya expiró.")
+        usuario = sesion.usuario
+        if not (usuario.is_active and usuario.is_staff and usuario.is_superuser):
+            raise AuthenticationFailed("La cuenta no está disponible.")
         return usuario, sesion
 
     def authenticate_header(self, request):
