@@ -37,7 +37,7 @@ npm run build      # required before Django can serve /app/
 Verification:
 
 ```powershell
-python backend\manage.py test gym          # 178 tests
+python backend\manage.py test gym          # 184 tests
 python backend\manage.py test gym.tests.GymApiTests.test_roles_iniciales_y_rutas_crud_requieren_autenticacion
 python backend\manage.py check
 python backend\manage.py makemigrations --check --dry-run
@@ -79,6 +79,7 @@ cd frontend; npm run build
 - Login takes `identificador` (email, username or phone; legacy `correo` still accepted) and `contrasena`; the gym comes from the user. Emails, usernames and phones are unique platform-wide: the phone is compared by digits through `Usuario.telefono_normalizado` (unique, set in `clean()`). `buscar_usuario_por_identificador()` in `serializers.py` resolves it. Self-registration (`POST /registro/`) takes the gym code in `gimnasio` (optional when only one gym exists). Users of inactive gyms are rejected.
 - RBAC matrix rows (`RolPermiso`/`RolRecurso`) carry `gimnasio`; rows with NULL gym are the template copied to new gyms. System roles (`Rol.gimnasio` NULL) are shared and read-only for gyms; custom roles belong to a gym. The `Permiso`/`Recurso` catalog is writable only by platform staff. A future permission migration must seed the template **and** every existing gym.
 - Gym settings (`dias_inactividad_alerta`, `limite_gastos_mensual`, `porcentaje_caida_ingresos`) via `GET/PATCH /api/v1/gimnasio/` (PATCH admin-only) and `/financiero/configuracion` in the SPA.
+- The Django superuser can log into the SPA with the normal `POST /login/` (username or email; only `is_superuser` + `is_staff`, and only when no `Usuario` matches the identifier). It gets a `SesionPlataforma` token (separate from `Sesion`, platform-global in `MODELOS_GLOBALES`), `/me/` returns `es_plataforma: true` with no role or permissions, and the SPA sends it to `/plataforma` (`platformGuard`; `authGuard` keeps it out of the shell). Platform API lives in `gym/plataforma.py` (`/api/v1/plataforma/gimnasios/...`, `EsSuperusuarioPlataforma`): creating a gym generates a random 6-char code (`Gimnasio.generar_codigo()`), stores optional `latitud`/`longitud` and creates its first admin (`crear_administrador_de_gimnasio`, also used by `crear_administrador_gym`). The map is Leaflet + OpenStreetMap (`shared/gym-map.component.ts`; CSS in `angular.json`).
 - Known platform-wide uniques: client document number and role names.
 
 ## Financial module

@@ -17,6 +17,11 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
   personalizado para los clientes que se marquen (`POST /api/v1/planes-entrenamiento/crear-para-varios/`).
 - `python backend\manage.py reiniciar_permisos [--gimnasio codigo]` vuelve a la matriz de permisos
   predeterminada (`gym/rbac_defaults.py`).
+- **Panel de plataforma para el superusuario** (`/app/plataforma`): entra con su cuenta de Django
+  en el login de siempre, crea gimnasios con su primer administrador, ve el **código aleatorio** del
+  gimnasio (6 caracteres) para entregarlo a los clientes, marca la **ubicación GPS** en un mapa de
+  OpenStreetMap, agrega administradores y activa o desactiva gimnasios. Los administradores de los
+  gimnasios no ven esta sección. Pasos para crear el superusuario en el README.
 - **Iniciar sesión con correo, nombre de usuario o teléfono** (campo «Correo, usuario o teléfono»).
 - **¿Olvidaste tu contraseña?**: se escribe el correo, llega un código de 6 dígitos y con él se
   elige una contraseña nueva; al cambiarla se cierran todas las sesiones de la cuenta.
@@ -32,6 +37,7 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
   del sistema en todos los gimnasios (los roles personalizados no se tocan).
 - El plan de entrenamiento de un cliente regular no lleva entrenador (`entrenador` admite vacío).
 - El registro público crea la cuenta como `cliente_regular`.
+- La migración `0026` agrega `latitud`/`longitud` a los gimnasios y la tabla `sesiones_plataforma`.
 - Cada teléfono pertenece a una sola cuenta (se compara por sus dígitos). La migración `0025` deja
   el teléfono a la cuenta más antigua si había repetidos y vacía el campo normalizado de las demás.
 
