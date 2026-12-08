@@ -4596,6 +4596,149 @@ class CuentaYAccesoTests(EscenarioDosGimnasios):
         self.assertEqual(seguido.status_code, 400)
 
 
+class PlataformaTests(EscenarioDosGimnasios):
+    """Panel del superusuario: login en la app, alta de gimnasios con GPS."""
+
+    URL = "/api/v1/plataforma/gimnasios/"
+
+    def setUp(self):
+        super().setUp()
+        from django.contrib.auth import get_user_model
+
+        mail.outbox.clear()
+        self.root = get_user_model().objects.create_superuser("raiz", "raiz@plataforma.test", self.CLAVE)
+        self.client.credentials()
+
+    def _entrar_como_plataforma(self):
+        respuesta = self.client.post(
+            "/api/v1/login/", {"identificador": "raiz", "contrasena": self.CLAVE}, format="json"
+        )
+        self.assertEqual(respuesta.status_code, 200, respuesta.data)
+        self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {respuesta.data['token']}")
+        return respuesta
+
+    def _datos(self, **gimnasio):
+        return {
+            "gimnasio": {
+                "nombre": "Gym Norte",
+                "ciudad": "Bogotá",
+                "direccion": "Calle 100 # 15-20",
+                "latitud": "4.686500",
+                "longitud": "-74.054700",
+                **gimnasio,
+            },
+            "administrador": {
+                "nombre": "Admin Norte",
+                "correo": "admin@norte.test",
+                "contrasena": "ClaveNorte-2026",
+            },
+        }
+
+    def test_superusuario_entra_a_la_app_y_ve_solo_la_plataforma(self):
+        respuesta = self._entrar_como_plataforma()
+        self.assertTrue(respuesta.data["usuario"]["es_plataforma"])
+        me = self.client.get("/api/v1/me/")
+        self.assertEqual(me.status_code, 200)
+        self.assertTrue(me.data["es_plataforma"])
+        self.assertEqual(me.data["permisos_efectivos"], [])
+        listado = self.client.get(self.URL)
+        self.assertEqual(listado.status_code, 200)
+        self.assertEqual({g["codigo"] for g in listado.data}, {self.gym_a.codigo, self.gym_b.codigo})
+        # Cerrar sesión revoca el token de plataforma.
+        self.assertEqual(self.client.post("/api/v1/logout/").status_code, 200)
+        self.assertEqual(self.client.get(self.URL).status_code, 401)
+
+    def test_login_de_plataforma_exige_superusuario_y_clave_correcta(self):
+        from django.contrib.auth import get_user_model
+
+        get_user_model().objects.create_user("staff", "staff@plataforma.test", self.CLAVE, is_staff=True)
+        for identificador, clave in (("raiz", "otra-clave-123"), ("staff", self.CLAVE)):
+            with self.subTest(identificador=identificador):
+                respuesta = self.client.post(
+                    "/api/v1/login/", {"identificador": identificador, "contrasena": clave}, format="json"
+                )
+                self.assertEqual(respuesta.status_code, 401)
+        por_correo = self.client.post(
+            "/api/v1/login/", {"identificador": "RAIZ@plataforma.test", "contrasena": self.CLAVE}, format="json"
+        )
+        self.assertEqual(por_correo.status_code, 200)
+
+    def test_administrador_del_gimnasio_no_ve_la_plataforma(self):
+        self._autenticar(self.admin_a)
+        self.assertEqual(self.client.get(self.URL).status_code, 403)
+        self.assertEqual(self.client.post(self.URL, self._datos(), format="json").status_code, 403)
+        detalle = f"{self.URL}{self.gym_a.pk}/"
+        self.assertEqual(self.client.patch(detalle, {"nombre": "X"}, format="json").status_code, 403)
+        self.client.credentials()
+        self.assertEqual(self.client.get(self.URL).status_code, 401)
+
+    def test_crear_gimnasio_con_codigo_aleatorio_ubicacion_y_administrador(self):
+        self._entrar_como_plataforma()
+        with self.captureOnCommitCallbacks(execute=True):
+            respuesta = self.client.post(self.URL, self._datos(), format="json")
+        self.assertEqual(respuesta.status_code, 201, respuesta.data)
+        codigo = respuesta.data["codigo"]
+        self.assertEqual(len(codigo), Gimnasio.LONGITUD_CODIGO)
+        self.assertTrue(set(codigo) <= set(Gimnasio.ALFABETO_CODIGO))
+        self.assertEqual(respuesta.data["latitud"], "4.686500")
+        self.assertEqual([a["correo"] for a in respuesta.data["administradores"]], ["admin@norte.test"])
+        gimnasio = Gimnasio.objects.get(codigo=codigo)
+        self.assertTrue(RolPermiso.objects.filter(gimnasio=gimnasio).exists())
+        self.assertEqual([correo.to for correo in mail.outbox], [["admin@norte.test"]])
+
+        # El administrador nuevo entra y administra solo su gimnasio.
+        self.client.credentials()
+        entrada = self.client.post(
+            "/api/v1/login/", {"identificador": "admin@norte.test", "contrasena": "ClaveNorte-2026"}, format="json"
+        )
+        self.assertEqual(entrada.status_code, 200, entrada.data)
+        self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {entrada.data['token']}")
+        self.assertEqual(self.client.get("/api/v1/gimnasio/").data["codigo"], codigo)
+        self.assertEqual(self.client.get("/api/v1/clientes/").data["count"], 0)
+
+    def test_errores_al_crear_no_dejan_nada_a_medias(self):
+        self._entrar_como_plataforma()
+        casos = {
+            "solo latitud": self._datos(longitud=None),
+            "fuera de rango": self._datos(latitud="95.000000"),
+        }
+        repetido = self._datos()
+        repetido["administrador"]["correo"] = self.admin_a.correo
+        casos["correo repetido"] = repetido
+        for nombre, datos in casos.items():
+            with self.subTest(nombre):
+                respuesta = self.client.post(self.URL, datos, format="json")
+                self.assertEqual(respuesta.status_code, 400, respuesta.data)
+        self.assertFalse(Gimnasio.objects.filter(nombre="Gym Norte").exists())
+
+    def test_editar_ubicacion_desactivar_y_agregar_administrador(self):
+        self._entrar_como_plataforma()
+        detalle = f"{self.URL}{self.gym_b.pk}/"
+        editado = self.client.patch(
+            detalle, {"latitud": "6.244200", "longitud": "-75.581200", "ciudad": "Medellín"}, format="json"
+        )
+        self.assertEqual(editado.status_code, 200, editado.data)
+        self.assertEqual(editado.data["ciudad"], "Medellín")
+        self.assertEqual(editado.data["codigo"], self.gym_b.codigo)
+        quitar = self.client.patch(detalle, {"latitud": None, "longitud": None}, format="json")
+        self.assertIsNone(quitar.data["latitud"])
+
+        nuevo = self.client.post(
+            f"{detalle}administradores/",
+            {"nombre": "Otra Admin", "correo": "otra@b.test", "contrasena": "OtraClave-2026"},
+            format="json",
+        )
+        self.assertEqual(nuevo.status_code, 201, nuevo.data)
+        self.assertEqual(Usuario.objects.get(correo="otra@b.test").gimnasio_id, self.gym_b.pk)
+
+        self.assertFalse(self.client.patch(detalle, {"is_active": False}, format="json").data["is_active"])
+        self.client.credentials()
+        entrada = self.client.post(
+            "/api/v1/login/", {"identificador": "otra@b.test", "contrasena": "OtraClave-2026"}, format="json"
+        )
+        self.assertEqual(entrada.status_code, 401)
+
+
 class AliasRecursosTests(APITestCase):
     """Nombres visibles de los recursos del menú (archivo JSON común)."""
 

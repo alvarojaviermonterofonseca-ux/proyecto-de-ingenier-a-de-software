@@ -51,7 +51,7 @@ RUTA_GIMNASIO = {
 
 # Catálogos de la plataforma, iguales para todos los gimnasios. Solo los
 # modifica el personal de la plataforma.
-MODELOS_GLOBALES = {"Gimnasio", "Recurso", "Permiso"}
+MODELOS_GLOBALES = {"Gimnasio", "Recurso", "Permiso", "SesionPlataforma"}
 
 # Roles: los del sistema (sin gimnasio) se comparten; los personalizados son
 # del gimnasio que los creó.

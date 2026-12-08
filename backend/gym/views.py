@@ -31,6 +31,7 @@ from rest_framework.views import APIView
 
 from .mensajeria import enviar_codigo_recuperacion, enviar_codigo_telefono
 from .models import (
+    SesionPlataforma,
     CodigoVerificacion,
     normalizar_correo,
     ROLES_CLIENTE,
@@ -91,6 +92,7 @@ from .scoping import (
 from .resource_aliases import get_all_aliases, get_alias, resolve_name, set_alias
 from .resources import RECURSOS_API, RECURSOS_MENU
 from .serializers import (
+    datos_de_plataforma,
     ConfirmarRecuperacionSerializer,
     RecuperarContrasenaSerializer,
     VerificarTelefonoSerializer,
@@ -268,6 +270,19 @@ class LoginView(APIView):
     def post(self, request):
         serializer = LoginSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
+        superusuario = serializer.validated_data["plataforma"]
+        if superusuario is not None:
+            token, sesion = SesionPlataforma.crear_para(superusuario)
+            return Response(
+                {
+                    "mensaje": "Inicio de sesión exitoso.",
+                    "token": token,
+                    "tipo_token": "Bearer",
+                    "expira_at": sesion.expira_at,
+                    "usuario": datos_de_plataforma(superusuario),
+                },
+                status=status.HTTP_200_OK,
+            )
         usuario = serializer.validated_data["usuario"]
         token, sesion = Sesion.crear_para_usuario(usuario)
         return Response(
@@ -326,7 +341,7 @@ class LogoutView(APIView):
 
     @extend_schema(responses={200: OpenApiResponse(description="Sesión cerrada.")})
     def post(self, request):
-        if isinstance(request.auth, Sesion):
+        if isinstance(request.auth, (Sesion, SesionPlataforma)):
             request.auth.delete()
         else:
             django_logout(request)
@@ -343,6 +358,9 @@ class LogoutAllView(APIView):
     def post(self, request):
         if isinstance(request.user, Usuario):
             cantidad, _ = request.user.sesiones.all().delete()
+            mensaje = "Todas las sesiones fueron revocadas."
+        elif isinstance(request.auth, SesionPlataforma):
+            cantidad, _ = request.user.sesiones_plataforma.all().delete()
             mensaje = "Todas las sesiones fueron revocadas."
         else:
             django_logout(request)
@@ -361,6 +379,8 @@ class PerfilActualView(APIView):
     def get(self, request):
         if isinstance(request.user, Usuario):
             return Response(UsuarioMeSerializer(request.user, context={"request": request}).data)
+        if isinstance(request.auth, SesionPlataforma):
+            return Response(datos_de_plataforma(request.user))
         return Response(
             {
                 "id": request.user.pk,

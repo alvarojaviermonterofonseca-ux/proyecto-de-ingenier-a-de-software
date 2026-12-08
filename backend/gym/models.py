@@ -335,6 +335,9 @@ class Gimnasio(ModeloAuditable):
     direccion = models.CharField(max_length=255, null=True, blank=True)
     telefono = models.CharField(max_length=30, null=True, blank=True)
     correo = models.EmailField(max_length=191, null=True, blank=True)
+    # Ubicación GPS (grados decimales, WGS84). Las dos o ninguna.
+    latitud = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
+    longitud = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
     # Configuración del centro de alertas.
     dias_inactividad_alerta = models.PositiveSmallIntegerField(
         default=15,
@@ -364,7 +367,29 @@ class Gimnasio(ModeloAuditable):
                 condition=Q(porcentaje_caida_ingresos__lte=100),
                 name="chk_gimnasio_caida_ingresos",
             ),
+            models.CheckConstraint(
+                condition=(Q(latitud__isnull=True) & Q(longitud__isnull=True))
+                | (
+                    Q(latitud__gte=-90, latitud__lte=90)
+                    & Q(longitud__gte=-180, longitud__lte=180)
+                ),
+                name="chk_gimnasio_ubicacion",
+            ),
         ]
+
+    # Sin 0/o, 1/l/i para que el código se pueda dictar sin confusiones.
+    ALFABETO_CODIGO = "abcdefghjkmnpqrstuvwxyz23456789"
+    LONGITUD_CODIGO = 6
+
+    @classmethod
+    def generar_codigo(cls):
+        """Código aleatorio corto y libre (los clientes lo usan al registrarse)."""
+        while True:
+            codigo = "".join(
+                secrets.choice(cls.ALFABETO_CODIGO) for _ in range(cls.LONGITUD_CODIGO)
+            )
+            if not cls.objects.filter(codigo=codigo).exists():
+                return codigo
 
     def clean(self):
         super().clean()
@@ -381,6 +406,12 @@ class Gimnasio(ModeloAuditable):
             raise ValidationError(
                 {"porcentaje_caida_ingresos": "Debe estar entre 1 y 100."}
             )
+        if (self.latitud is None) != (self.longitud is None):
+            raise ValidationError({"latitud": "Indica la latitud y la longitud, o ninguna."})
+        if self.latitud is not None and not -90 <= self.latitud <= 90:
+            raise ValidationError({"latitud": "La latitud debe estar entre -90 y 90."})
+        if self.longitud is not None and not -180 <= self.longitud <= 180:
+            raise ValidationError({"longitud": "La longitud debe estar entre -180 y 180."})
 
     def save(self, *args, **kwargs):
         nuevo = self._state.adding
@@ -1076,6 +1107,39 @@ class Sesion(models.Model):
         sesion = cls.objects.create(
             usuario=usuario,
             token_hash=cls.hash_token(token),
+            expira_at=ahora + timedelta(hours=settings.AUTH_TOKEN_TTL_HOURS),
+        )
+        return token, sesion
+
+
+class SesionPlataforma(models.Model):
+    """Sesión Bearer del superusuario de Django en la app (panel de plataforma).
+
+    Va aparte de ``Sesion`` porque el superusuario no es un ``Usuario`` ni
+    pertenece a ningún gimnasio. Igual que allí, solo se guarda el hash.
+    """
+
+    id = models.BigAutoField(primary_key=True)
+    usuario = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="sesiones_plataforma",
+    )
+    token_hash = models.CharField(max_length=64, unique=True)
+    creada_at = models.DateTimeField(auto_now_add=True)
+    expira_at = models.DateTimeField()
+
+    class Meta:
+        db_table = "sesiones_plataforma"
+
+    @classmethod
+    def crear_para(cls, usuario):
+        ahora = timezone.now()
+        cls.objects.filter(usuario=usuario, expira_at__lte=ahora).delete()
+        token = secrets.token_urlsafe(32)
+        sesion = cls.objects.create(
+            usuario=usuario,
+            token_hash=Sesion.hash_token(token),
             expira_at=ahora + timedelta(hours=settings.AUTH_TOKEN_TTL_HOURS),
         )
         return token, sesion

@@ -20,6 +20,7 @@ class GimnasioAdmin(admin.ModelAdmin):
     fieldsets = (
         (None, {"fields": ("nombre", "codigo", "nit", "is_active")}),
         ("Contacto", {"fields": ("ciudad", "direccion", "telefono", "correo")}),
+        ("Ubicación GPS", {"fields": ("latitud", "longitud")}),
         (
             "Centro de alertas",
             {

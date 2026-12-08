@@ -6,7 +6,10 @@ from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 
 from gym.management.gimnasios import resolver_gimnasio
-from gym.models import Administrador, Rol, Usuario, UsuarioRol
+from django.core.exceptions import ValidationError
+
+from gym.models import Usuario
+from gym.plataforma import crear_administrador_de_gimnasio
 
 
 class Command(BaseCommand):
@@ -39,26 +42,17 @@ class Command(BaseCommand):
         if options["username"] and Usuario.objects.filter(username=options["username"]).exists():
             raise CommandError("Ya existe un usuario con ese username.")
 
-        rol = Rol.objects.filter(nombre=Rol.Nombre.ADMINISTRADOR, is_active=True).first()
-        if rol is None:
-            raise CommandError("No existe el rol administrador. Ejecute primero las migraciones.")
-
-        with transaction.atomic():
-            usuario = Usuario(
-                gimnasio=gimnasio,
-                rol=rol,
-                nombre=options["nombre"],
-                correo=options["correo"],
-                username=options["username"],
-            )
-            usuario.set_password(contrasena)
-            usuario.full_clean()
-            usuario.save()
-            UsuarioRol.objects.create(usuario=usuario, rol=rol, activo=True)
-            Administrador.objects.create(
-                usuario=usuario,
-                nivel_permisos=Administrador.NivelPermisos.TOTAL,
-            )
+        try:
+            with transaction.atomic():
+                usuario = crear_administrador_de_gimnasio(
+                    gimnasio,
+                    nombre=options["nombre"],
+                    correo=options["correo"],
+                    contrasena=contrasena,
+                    username=options["username"],
+                )
+        except ValidationError as error:
+            raise CommandError("; ".join(error.messages)) from error
 
         self.stdout.write(
             self.style.SUCCESS(f"Administrador creado para {usuario.correo} en {gimnasio.nombre}.")
