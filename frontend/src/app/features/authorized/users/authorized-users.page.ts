@@ -15,7 +15,7 @@ import {
   mensajeValidacion,
   telefonoValido,
 } from '../../../core/forms/field-errors';
-import { roleLabel } from '../../../core/rbac/permissions';
+import { isClientRole, roleLabel } from '../../../core/rbac/permissions';
 import { ConfirmService } from '../../../core/ui/confirm.service';
 import { ToastService } from '../../../core/ui/toast.service';
 import { formatDate } from '../../../core/utils/format';
@@ -546,6 +546,7 @@ export class AuthorizedUsersPage implements OnInit {
   }
 
   public roleLabel = roleLabel;
+  public isClientRole = isClientRole;
 
   private loadRoles(): void {
     this.api.getAll<Role>('roles/', { is_active: true }).subscribe({
@@ -600,7 +601,7 @@ export class AuthorizedUsersPage implements OnInit {
       recepcionista: ['fecha_ingreso', 'turno_preferido'],
       administrador: ['cargo', 'fecha_ingreso', 'nivel_permisos'],
     };
-    for (const field of fieldsByRole[role] ?? []) {
+    for (const field of fieldsByRole[isClientRole(role) ? 'cliente' : role] ?? []) {
       if (values[field]) {
         profile[field] = values[field];
       }

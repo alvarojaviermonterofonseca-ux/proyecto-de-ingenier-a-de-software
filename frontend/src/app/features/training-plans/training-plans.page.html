@@ -6,7 +6,17 @@
       ? 'Tu rutina de la semana: lo que toca cada día y los músculos que trabajas.'
       : 'Crea el plan de cada cliente: arma cada día con varios ejercicios, sus series y repeticiones.'"
   >
+    @if (canCreateGeneral()) {
+      <button class="button button--secondary" type="button" (click)="openCreate(0, 'regulares')">
+        <app-icon name="users" [size]="17" />
+        Plan general (regulares)
+      </button>
+    }
     @if (canCreate()) {
+      <button class="button button--secondary" type="button" (click)="openCreate(0, 'varios')">
+        <app-icon name="user-plus" [size]="17" />
+        Crear para varios
+      </button>
       <button class="button button--primary" type="button" (click)="openCreate()">
         <app-icon name="plus" [size]="17" />
         Crear entrenamiento
@@ -60,7 +70,10 @@
                   <app-avatar [name]="plan.cliente_detalle.nombre" [size]="36" />
                   <span class="plan-item__text">
                     <strong>{{ isClient() ? plan.nombre : plan.cliente_detalle.nombre }}</strong>
-                    <small>{{ isClient() ? plan.entrenador_detalle.nombre : plan.nombre }}</small>
+                    <small>
+                      {{ isClient() ? (plan.entrenador_detalle?.nombre ?? 'Plan general del gimnasio') : plan.nombre }}
+                      @if (!isClient() && plan.plan_general) { · General }
+                    </small>
                     <span class="plan-item__days">
                       @for (day of planDays(plan); track day.short) {
                         <span>{{ day.short }}</span>
@@ -87,7 +100,12 @@
           <header class="workout__top">
             <div>
               <p class="workout__client">
-                {{ isClient() ? 'Entrenador: ' + plan.entrenador_detalle.nombre : plan.cliente_detalle.nombre }}
+                @if (isClient()) {
+                  {{ plan.entrenador_detalle ? 'Entrenador: ' + plan.entrenador_detalle.nombre : 'Plan general del gimnasio' }}
+                } @else {
+                  {{ plan.cliente_detalle.nombre }}
+                  @if (plan.plan_general) { · copia del plan general }
+                }
               </p>
               <h2>{{ plan.nombre }}</h2>
               <p class="workout__meta">
@@ -490,10 +508,12 @@
 <!-- Crear entrenamiento (datos + rutina de la semana) / editar datos del plan -->
 <app-modal
   [open]="modalOpen()"
-  [title]="editing() ? 'Editar plan' : 'Crear entrenamiento'"
+  [title]="editing() ? 'Editar plan' : target() === 'regulares' ? 'Plan general para clientes regulares' : 'Crear entrenamiento'"
   [subtitle]="editing()
     ? 'Actualiza los datos generales del plan.'
-    : 'Elige el cliente y arma su semana: cada día con varios ejercicios, sus series y repeticiones.'"
+    : target() === 'regulares'
+      ? 'Arma la semana una vez: cada cliente regular recibe su propia copia, que luego puedes editar por separado.'
+      : 'Elige para quién es y arma su semana: cada día con varios ejercicios, sus series y repeticiones.'"
   size="wide"
   (closed)="closeModal()"
 >
@@ -505,7 +525,89 @@
   }
 
   <form id="plan-form" [formGroup]="form" (ngSubmit)="save()" novalidate>
+    @if (!editing()) {
+      <fieldset class="field field--full plan-target">
+        <legend class="field-label">¿Para quién es?</legend>
+        <div class="choice-grid">
+          <label class="choice-card">
+            <input type="radio" name="plan-target" [checked]="target() === 'one'" (change)="chooseTarget('one')" />
+            <strong>Un cliente</strong>
+            <span>Su plan propio. El cliente personalizado lo recibe con su entrenador asignado.</span>
+          </label>
+          @if (canCreateGeneral()) {
+            <label class="choice-card">
+              <input type="radio" name="plan-target" [checked]="target() === 'regulares'" (change)="chooseTarget('regulares')" />
+              <strong>Todos los clientes regulares</strong>
+              <span>Plan general: una copia para cada uno de los {{ regularClients().length }} clientes con solo membresía.</span>
+            </label>
+          }
+          <label class="choice-card">
+            <input type="radio" name="plan-target" [checked]="target() === 'varios'" (change)="chooseTarget('varios')" />
+            <strong>Varios clientes a la vez</strong>
+            <span>El mismo plan para los clientes que marques; cada uno queda con su propia copia.</span>
+          </label>
+        </div>
+      </fieldset>
+    }
+
+    @if (!editing() && target() === 'varios') {
+      <div class="client-picker" [class.has-error]="serverErrors()['clientes']">
+        <div class="client-picker__head">
+          <div class="search-box">
+            <app-icon name="search" [size]="16" />
+            <input
+              type="search"
+              placeholder="Buscar cliente"
+              [value]="clientSearch()"
+              (input)="clientSearch.set($any($event.target).value)"
+            />
+          </div>
+          <button class="button button--ghost button--sm" type="button" (click)="selectAllVisible()">
+            Marcar / desmarcar todos
+          </button>
+          <span class="client-picker__count">{{ selectedClients().length }} elegidos</span>
+        </div>
+        @if (serverErrors()['clientes']; as message) {
+          <p class="field-error" role="alert">{{ message }}</p>
+        }
+        <ul class="client-picker__list">
+          @for (client of visibleClients(); track client.usuario) {
+            <li>
+              <label class="client-picker__item">
+                <input
+                  type="checkbox"
+                  [checked]="selectedClientSet().has(client.usuario)"
+                  (change)="toggleClient(client.usuario)"
+                />
+                <span>{{ client.usuario_detalle.nombre }}</span>
+                <span class="tag" [class.tag--info]="client.tipo === 'personalizado'" [class.tag--muted]="client.tipo === 'regular'">
+                  {{ clientTypeLabel(client.tipo) }}
+                </span>
+              </label>
+            </li>
+          } @empty {
+            <li class="client-picker__empty">No hay clientes que coincidan.</li>
+          }
+        </ul>
+        <p class="field-hint">
+          Cada cliente personalizado queda con su entrenador asignado; los de solo membresía, sin entrenador.
+        </p>
+      </div>
+    }
+
+    @if (!editing() && target() === 'regulares') {
+      <div class="notice" role="status">
+        <app-icon name="users" [size]="18" />
+        <span>
+          Se creará una copia para <strong>{{ regularClients().length }}</strong>
+          {{ regularClients().length === 1 ? 'cliente regular' : 'clientes regulares' }}. Después puedes abrir el plan
+          de cualquiera y modificarlo solo para esa persona.
+        </span>
+      </div>
+    }
+
     <div class="form-grid">
+      @if (editing() || target() === 'one') {
       <div class="field" [class.has-error]="fieldError('cliente')">
         <label for="plan-cliente">Cliente</label>
         @if (fieldError('cliente'); as message) {
@@ -514,7 +616,7 @@
         <select id="plan-cliente" formControlName="cliente">
           <option [ngValue]="0">Selecciona el cliente</option>
           @for (client of clients(); track client.usuario) {
-            <option [ngValue]="client.usuario">{{ client.usuario_detalle.nombre }}</option>
+            <option [ngValue]="client.usuario">{{ client.usuario_detalle.nombre }} · {{ clientTypeLabel(client.tipo) }}</option>
           }
         </select>
         @if (!clients().length) {
@@ -523,7 +625,13 @@
           </p>
         }
       </div>
-      @if (isTrainer()) {
+      @if (!needsTrainer()) {
+        <div class="field">
+          <label>Entrenador</label>
+          <p class="readonly-value">Sin entrenador · cliente con solo membresía</p>
+          <p class="field-hint">Su plan lo administra el administrador del gimnasio.</p>
+        </div>
+      } @else if (isTrainer()) {
         <div class="field">
           <label>Entrenador</label>
           <p class="readonly-value">{{ auth.user()?.nombre }} (tú)</p>
@@ -542,6 +650,7 @@
           </select>
           <p class="field-hint">Solo aparecen los entrenadores asignados a ese cliente.</p>
         </div>
+      }
       }
       <div class="field" [class.has-error]="fieldError('nombre')">
         <label for="plan-nombre">Nombre del plan</label>

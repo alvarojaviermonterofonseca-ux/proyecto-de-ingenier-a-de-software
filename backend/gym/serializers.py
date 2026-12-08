@@ -23,6 +23,8 @@ from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import extend_schema_field
 
 from .models import (
+    atributo_perfil,
+    es_rol_cliente,
     validar_musculos,
     Administrador,
     Alerta,
@@ -536,12 +538,23 @@ class PerfilSerializerBase(ModeloValidadoSerializer):
         return attrs
 
 
+def tipo_de_cliente(cliente):
+    """``personalizado`` o ``regular``; usa la anotación del listado si existe."""
+    anotado = getattr(cliente, "es_personalizado_anotado", None)
+    personalizado = cliente.es_personalizado if anotado is None else anotado
+    return "personalizado" if personalizado else "regular"
+
+
 class ClienteSerializer(PerfilSerializerBase):
+    # Se deriva del rol: cliente_personalizado o cliente_regular.
+    tipo = serializers.SerializerMethodField()
+
     class Meta(PerfilSerializerBase.Meta):
         model = Cliente
         fields = (
             "usuario",
             "usuario_detalle",
+            "tipo",
             "tipo_documento",
             "numero_documento",
             "fecha_nacimiento",
@@ -554,12 +567,17 @@ class ClienteSerializer(PerfilSerializerBase):
         )
         read_only_fields = PerfilSerializerBase.Meta.read_only_fields
 
+    @extend_schema_field(serializers.ChoiceField(choices=("personalizado", "regular")))
+    def get_tipo(self, cliente):
+        return tipo_de_cliente(cliente)
+
 
 class ClienteOperativoSerializer(ClienteSerializer):
     class Meta(ClienteSerializer.Meta):
         fields = (
             "usuario",
             "usuario_detalle",
+            "tipo",
             "tipo_documento",
             "numero_documento",
             "is_active",
@@ -651,7 +669,8 @@ class RecepcionistaSerializer(PerfilSerializerBase):
 
 
 PERFIL_SERIALIZERS = {
-    Rol.Nombre.CLIENTE: ClienteSerializer,
+    Rol.Nombre.CLIENTE_PERSONALIZADO: ClienteSerializer,
+    Rol.Nombre.CLIENTE_REGULAR: ClienteSerializer,
     Rol.Nombre.ENTRENADOR: EntrenadorSerializer,
     Rol.Nombre.TERAPEUTA: TerapeutaSerializer,
     Rol.Nombre.RECEPCIONISTA: RecepcionistaSerializer,
@@ -710,7 +729,8 @@ class AdministradorPerfilPropioSerializer(AdministradorSerializer):
 
 
 PERFIL_PROPIO_SERIALIZERS = {
-    Rol.Nombre.CLIENTE: ClientePerfilPropioSerializer,
+    Rol.Nombre.CLIENTE_PERSONALIZADO: ClientePerfilPropioSerializer,
+    Rol.Nombre.CLIENTE_REGULAR: ClientePerfilPropioSerializer,
     Rol.Nombre.ENTRENADOR: EntrenadorPerfilPropioSerializer,
     Rol.Nombre.TERAPEUTA: TerapeutaPerfilPropioSerializer,
     Rol.Nombre.RECEPCIONISTA: RecepcionistaPerfilPropioSerializer,
@@ -718,7 +738,8 @@ PERFIL_PROPIO_SERIALIZERS = {
 }
 
 PERFIL_RESUMEN_SERIALIZERS = {
-    Rol.Nombre.CLIENTE: ClientePerfilResumenSerializer,
+    Rol.Nombre.CLIENTE_PERSONALIZADO: ClientePerfilResumenSerializer,
+    Rol.Nombre.CLIENTE_REGULAR: ClientePerfilResumenSerializer,
     Rol.Nombre.ENTRENADOR: EntrenadorPerfilResumenSerializer,
     Rol.Nombre.TERAPEUTA: TerapeutaPerfilResumenSerializer,
     Rol.Nombre.RECEPCIONISTA: RecepcionistaPerfilResumenSerializer,
@@ -925,7 +946,7 @@ class PerfilResumenMixin:
         if serializer_clase is None:
             return None
         try:
-            perfil = getattr(usuario, usuario.rol.nombre)
+            perfil = getattr(usuario, atributo_perfil(usuario.rol.nombre))
         except (
             Cliente.DoesNotExist,
             Entrenador.DoesNotExist,
@@ -1285,7 +1306,10 @@ class UsuarioUpdateSerializer(
                 {"rol": "Solo puede asignar roles activos."}
             )
 
-        if rol != self.instance.rol:
+        # Pasar de cliente regular a personalizado (o al revés) conserva el
+        # perfil de cliente y sus datos; solo cambian los permisos.
+        cambio_entre_clientes = es_rol_cliente(rol.nombre) and es_rol_cliente(self.instance.rol.nombre)
+        if rol != self.instance.rol and not cambio_entre_clientes:
             for relacion in (
                 "cliente",
                 "entrenador",
@@ -1406,7 +1430,7 @@ class RegistroPublicoSerializer(serializers.Serializer):
 
     def validate(self, attrs):
         rol = Rol.objects.filter(
-            nombre=Rol.Nombre.CLIENTE, is_active=True
+            nombre=Rol.Nombre.CLIENTE_REGULAR, is_active=True
         ).first()
         if rol is None:
             raise serializers.ValidationError(
@@ -1633,10 +1657,10 @@ class PlanEntrenamientoSerializer(ModeloValidadoSerializer):
         model = PlanEntrenamiento
         fields = (
             "id", "cliente", "cliente_detalle", "entrenador", "entrenador_detalle", "nombre", "objetivo",
-            "fecha_inicio", "fecha_fin", "activo", "observaciones", "rutina", "is_active", "created_at",
-            "updated_at",
+            "fecha_inicio", "fecha_fin", "activo", "observaciones", "rutina", "plan_general", "is_active",
+            "created_at", "updated_at",
         )
-        read_only_fields = ("id", "created_at", "updated_at")
+        read_only_fields = ("id", "plan_general", "created_at", "updated_at")
 
 
 class PlanEntrenamientoEjercicioSerializer(ModeloValidadoSerializer):
@@ -1714,6 +1738,73 @@ class DiaPlanEntrenamientoSerializer(serializers.Serializer):
         return valor
 
 
+class DiaPlanNuevoSerializer(DiaPlanEntrenamientoSerializer):
+    """Día de un plan que se crea para varios clientes (ejercicios opcionales)."""
+
+    ejercicios = FilaDiaPlanSerializer(
+        many=True, max_length=DiaPlanEntrenamientoSerializer.MAX_EJERCICIOS, required=False
+    )
+
+
+class PlanParaVariosSerializer(serializers.Serializer):
+    """Un mismo plan que se copia a varios clientes en una sola operación.
+
+    ``destino=regulares`` lo crea para todos los clientes regulares activos
+    (el plan general; solo el administrador). ``destino=clientes`` lo crea
+    para los clientes indicados en ``clientes``. Cada cliente recibe su propia
+    copia, que después se edita por separado.
+    """
+
+    MAX_CLIENTES = 500
+
+    destino = serializers.ChoiceField(choices=("regulares", "clientes"))
+    clientes = serializers.ListField(
+        child=serializers.IntegerField(min_value=1),
+        required=False,
+        allow_empty=True,
+        max_length=MAX_CLIENTES,
+    )
+    entrenador = serializers.IntegerField(min_value=1, required=False, allow_null=True)
+    nombre = serializers.CharField(max_length=150)
+    objetivo = serializers.CharField(max_length=255)
+    fecha_inicio = serializers.DateField()
+    fecha_fin = serializers.DateField(required=False, allow_null=True)
+    observaciones = serializers.CharField(required=False, allow_blank=True, allow_null=True)
+    activo = serializers.BooleanField(required=False, default=True)
+    dias = serializers.DictField(child=DiaPlanNuevoSerializer(), required=False)
+
+    def validate_nombre(self, valor):
+        valor = valor.strip()
+        if not valor:
+            raise serializers.ValidationError("Escribe el nombre del plan.")
+        return valor
+
+    def validate_objetivo(self, valor):
+        valor = valor.strip()
+        if not valor:
+            raise serializers.ValidationError("Escribe el objetivo del plan.")
+        return valor
+
+    def validate_dias(self, valor):
+        invalidos = sorted(set(valor) - set(PlanEntrenamiento.DIAS))
+        if invalidos:
+            raise serializers.ValidationError(f"Día no válido: {', '.join(invalidos)}.")
+        return valor
+
+    def validate(self, attrs):
+        if attrs["destino"] == "clientes":
+            clientes = list(dict.fromkeys(attrs.get("clientes") or []))
+            if not clientes:
+                raise serializers.ValidationError({"clientes": "Elige al menos un cliente."})
+            attrs["clientes"] = clientes
+        fin = attrs.get("fecha_fin")
+        if fin and fin < attrs["fecha_inicio"]:
+            raise serializers.ValidationError(
+                {"fecha_fin": "La fecha de fin no puede ser anterior a la de inicio."}
+            )
+        return attrs
+
+
 class PlanAlimentacionSerializer(ModeloValidadoSerializer):
     cliente_detalle = ClienteResumenSerializer(source="cliente", read_only=True)
     responsable_detalle = EntrenadorResumenSerializer(source="responsable", read_only=True)
@@ -1764,7 +1855,7 @@ class RegistroComidaSerializer(ModeloValidadoSerializer):
         actor = self._actor()
         if (
             isinstance(actor, Usuario)
-            and getattr(actor.rol, "nombre", None) == Rol.Nombre.CLIENTE
+            and es_rol_cliente(getattr(actor.rol, "nombre", None))
         ):
             prohibidos = {"verificado", "calificacion", "revisado_por"}.intersection(
                 attrs

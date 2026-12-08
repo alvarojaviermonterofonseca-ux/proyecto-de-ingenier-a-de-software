@@ -30,6 +30,9 @@ from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 
 from .models import (
+    ROLES_CLIENTE,
+    atributo_perfil,
+    es_rol_cliente,
     Administrador,
     Alerta,
     Asistencia,
@@ -85,6 +88,7 @@ from .scoping import (
 from .resource_aliases import get_all_aliases, get_alias, resolve_name, set_alias
 from .resources import RECURSOS_API, RECURSOS_MENU
 from .serializers import (
+    PlanParaVariosSerializer,
     AdministradorSerializer,
     AlertaSerializer,
     AsistenciaSerializer,
@@ -420,7 +424,7 @@ class PerfilActualDetalleView(APIView):
         if serializer_clase is None:
             raise NotFound("El rol del usuario no tiene un perfil asociado.")
         try:
-            perfil = getattr(request.user, request.user.rol.nombre)
+            perfil = getattr(request.user, atributo_perfil(request.user.rol.nombre))
         except (ObjectDoesNotExist, AttributeError) as error:
             raise NotFound("El usuario no tiene un perfil asociado.") from error
         return perfil, serializer_clase
@@ -466,7 +470,7 @@ class ResumenView(APIView):
         usuario = request.user
         roles = roles_efectivos_nombres(usuario)
         rol = getattr(getattr(usuario, "rol", None), "nombre", None)
-        es_cliente = Rol.Nombre.CLIENTE in roles
+        es_cliente = bool(roles & ROLES_CLIENTE)
         es_recepcionista = Rol.Nombre.RECEPCIONISTA in roles
 
         clientes = (
@@ -1890,7 +1894,13 @@ class UsuarioRolViewSet(ViewSetBase):
 class ClienteViewSet(FiltroFechasMixin, ViewSetBase):
     campo_fecha = "created_at"
     campo_fecha_con_hora = True
-    queryset = Cliente.objects.select_related("usuario__rol")
+    queryset = Cliente.objects.select_related("usuario__rol").annotate(
+        es_personalizado_anotado=models.Case(
+            models.When(Cliente.q_personalizados(), then=models.Value(True)),
+            default=models.Value(False),
+            output_field=models.BooleanField(),
+        )
+    )
     serializer_class = ClienteSerializer
     recurso_permiso = "clientes"
     filterset_fields = ("is_active", "tipo_documento")
@@ -1919,6 +1929,12 @@ class ClienteViewSet(FiltroFechasMixin, ViewSetBase):
         queryset = queryset.filter(
             pk__in=clientes_operativos(self.request.user).values("pk")
         )
+        # ?tipo=personalizado|regular
+        tipo = self.request.query_params.get("tipo")
+        if tipo == "personalizado":
+            queryset = queryset.filter(Cliente.q_personalizados())
+        elif tipo == "regular":
+            queryset = queryset.filter(Cliente.q_regulares())
         terapeuta_id = self.request.query_params.get(
             "terapeuta"
         ) or self.request.query_params.get("terapeuta_id")
@@ -2386,6 +2402,149 @@ class PlanEntrenamientoViewSet(ViewSetBase):
             }
         )
 
+    @extend_schema(
+        request=PlanParaVariosSerializer,
+        responses={201: OpenApiResponse(description="Planes creados, uno por cliente.")},
+        description=(
+            "Crea el mismo plan para varios clientes en una transacción. Con "
+            "destino=regulares se crea el plan general para todos los clientes regulares "
+            "(solo administrador); con destino=clientes, para los clientes indicados. Cada "
+            "cliente recibe su propia copia, editable por separado."
+        ),
+    )
+    @action(detail=False, methods=["post"], url_path="crear-para-varios")
+    def crear_para_varios(self, request):
+        actor = request.user
+        entrada = PlanParaVariosSerializer(data=request.data, context=self.get_serializer_context())
+        entrada.is_valid(raise_exception=True)
+        datos = entrada.validated_data
+        dias = datos.get("dias") or {}
+        con_filas = any(dia.get("ejercicios") for dia in dias.values())
+        if con_filas and not es_administrador(actor) and not (
+            isinstance(actor, Usuario)
+            and actor.tiene_permiso("planes-entrenamiento-ejercicios:create")
+        ):
+            raise PermissionDenied("No tienes permiso para agregar ejercicios al plan.")
+
+        visibles = clientes_clinicos(actor).filter(
+            is_active=True,
+            deleted_at__isnull=True,
+            usuario__is_active=True,
+            usuario__deleted_at__isnull=True,
+        )
+        es_general = datos["destino"] == "regulares"
+        if es_general:
+            if not es_administrador(actor):
+                raise PermissionDenied("Solo el administrador crea el plan general de los clientes regulares.")
+            clientes = list(visibles.filter(Cliente.q_regulares()).select_related("usuario"))
+            if not clientes:
+                raise ValidationError({"destino": "No hay clientes regulares activos."})
+        else:
+            por_id = {
+                cliente.pk: cliente
+                for cliente in visibles.filter(pk__in=datos["clientes"]).select_related("usuario")
+            }
+            ajenos = [pk for pk in datos["clientes"] if pk not in por_id]
+            if ajenos:
+                raise ValidationError(
+                    {"clientes": f"Clientes fuera de su alcance o inactivos: {', '.join(map(str, ajenos))}."}
+                )
+            clientes = [por_id[pk] for pk in datos["clientes"]]
+
+        gimnasio_id = gimnasio_id_de(actor)
+        for dia, contenido in dias.items():
+            for posicion, fila in enumerate(contenido.get("ejercicios") or []):
+                if gimnasio_id and fila["ejercicio"].gimnasio_id != gimnasio_id:
+                    raise ValidationError(
+                        {"dias": {dia: {"ejercicios": {posicion: {"ejercicio": "El ejercicio no pertenece al gimnasio."}}}}}
+                    )
+        rutina = {
+            dia: {"titulo": contenido.get("titulo", ""), "musculos": contenido.get("musculos", [])}
+            for dia, contenido in dias.items()
+        }
+
+        entrenador_actor = getattr(actor, "entrenador", None) if isinstance(actor, Usuario) else None
+        if entrenador_actor is not None and es_administrador(actor):
+            entrenador_actor = None
+        personalizados = set(
+            Cliente.objects.filter(Cliente.q_personalizados(), pk__in=[c.pk for c in clientes])
+            .values_list("pk", flat=True)
+        )
+        sin_entrenador = []
+        planes = []
+        for cliente in clientes:
+            entrenador_id = None
+            if cliente.pk in personalizados:
+                if entrenador_actor is not None:
+                    entrenador_id = entrenador_actor.pk
+                elif datos.get("entrenador"):
+                    entrenador_id = datos["entrenador"]
+                else:
+                    entrenador_id = (
+                        ClienteEntrenador.objects.filter(
+                            cliente=cliente,
+                            activo=True,
+                            is_active=True,
+                            deleted_at__isnull=True,
+                            entrenador__is_active=True,
+                            entrenador__deleted_at__isnull=True,
+                        )
+                        .order_by("-fecha_inicio", "-pk")
+                        .values_list("entrenador_id", flat=True)
+                        .first()
+                    )
+                if entrenador_id is None or not ClienteEntrenador.entrenador_asignado(cliente.pk, entrenador_id):
+                    sin_entrenador.append(cliente.usuario.nombre)
+                    continue
+            planes.append(
+                PlanEntrenamiento(
+                    cliente=cliente,
+                    entrenador_id=entrenador_id,
+                    plan_general=es_general,
+                    nombre=datos["nombre"],
+                    objetivo=datos["objetivo"],
+                    fecha_inicio=datos["fecha_inicio"],
+                    fecha_fin=datos.get("fecha_fin"),
+                    observaciones=datos.get("observaciones") or None,
+                    activo=datos.get("activo", True),
+                    rutina=rutina,
+                )
+            )
+        if sin_entrenador:
+            raise ValidationError(
+                {
+                    "entrenador": (
+                        "Estos clientes personalizados no tienen ese entrenador asignado y activo: "
+                        + ", ".join(sin_entrenador)
+                        + "."
+                    )
+                }
+            )
+
+        with transaction.atomic():
+            for plan in planes:
+                try:
+                    plan.save(validar=True)
+                except DjangoValidationError as error:
+                    detalle = getattr(error, "message_dict", None) or {"detalle": error.messages}
+                    raise ValidationError({"cliente": plan.cliente.usuario.nombre, **detalle}) from error
+                PlanEntrenamientoEjercicio.objects.bulk_create(
+                    PlanEntrenamientoEjercicio(plan=plan, dia_semana=dia, orden=orden, **fila)
+                    for dia, contenido in dias.items()
+                    for orden, fila in enumerate(contenido.get("ejercicios") or [], start=1)
+                )
+                self.registrar_evento("crear", plan, {"para_varios": True, "plan_general": es_general})
+
+        return Response(
+            {
+                "mensaje": f"Se crearon {len(planes)} planes.",
+                "creados": len(planes),
+                "planes": [plan.pk for plan in planes],
+                "plan_general": es_general,
+            },
+            status=status.HTTP_201_CREATED,
+        )
+
     def filtrar_alcance(self, queryset):
         return filtrar_clientes(queryset, "cliente", self.request.user)
 
@@ -2512,7 +2671,7 @@ class RegistroComidaViewSet(ViewSetBase):
             return False
         if es_administrador(request.user):
             return True
-        if getattr(request.user, "rol", None) and request.user.rol.nombre == Rol.Nombre.CLIENTE:
+        if getattr(request.user, "rol", None) and es_rol_cliente(request.user.rol.nombre):
             return not obj.verificado
         return True
 

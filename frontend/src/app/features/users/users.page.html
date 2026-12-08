@@ -216,7 +216,7 @@
         <h3>Perfil de {{ selectedRoleName() ? roleLabel(selectedRoleName()) : 'rol' }}</h3>
         <p class="form-section__hint">Estos datos alimentan el módulo operativo correspondiente.</p>
 
-        @if (selectedRoleName() === 'cliente') {
+        @if (isClientRole(selectedRoleName())) {
           <div class="form-grid form-grid--3">
             <div class="field">
               <label for="user-tipo-doc">Tipo de documento</label>

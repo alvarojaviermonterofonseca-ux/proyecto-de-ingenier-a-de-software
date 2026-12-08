@@ -67,7 +67,8 @@ export class ProfilePage implements OnInit {
   protected readonly formError = signal<string | null>(null);
   protected readonly adminLevels = ADMIN_LEVELS;
 
-  protected readonly roleName = computed(() => this.auth.roleName());
+  /** Los dos tipos de cliente comparten el mismo perfil (``cliente``). */
+  protected readonly roleName = computed(() => (this.auth.isClient() ? 'cliente' : this.auth.roleName()));
   protected readonly profileEndpoint = computed(() => {
     const endpoints: Record<string, string> = {
       cliente: 'clientes',

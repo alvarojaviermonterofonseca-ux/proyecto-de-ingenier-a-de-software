@@ -81,6 +81,19 @@ type BuilderMode = 'closed' | 'edit' | 'create';
 
 type DraftNumberField = 'series' | 'repeticiones' | 'descanso_segundos';
 
+/**
+ * Para quién se crea el plan: ``one`` un cliente; ``regulares`` el plan general,
+ * una copia para cada cliente regular; ``varios`` los clientes elegidos.
+ */
+export type PlanTarget = 'one' | 'regulares' | 'varios';
+
+interface ManyPlansResponse {
+  mensaje: string;
+  creados: number;
+  planes: number[];
+  plan_general: boolean;
+}
+
 const LIMITES: Record<DraftNumberField, { min: number; max: number }> = {
   series: { min: 1, max: 20 },
   repeticiones: { min: 1, max: 200 },
@@ -169,8 +182,36 @@ export class TrainingPlansPage implements OnInit {
   protected readonly muscleLabel = muscleLabel;
   protected readonly apiPath = apiPath;
 
-  protected readonly isClient = computed(() => this.auth.roleName() === 'cliente');
+  protected readonly isClient = computed(() => this.auth.isClient());
   protected readonly isTrainer = computed(() => this.auth.roleName() === 'entrenador');
+
+  // ----- Para quién se crea el plan -----
+
+  protected readonly target = signal<PlanTarget>('one');
+  /** Clientes marcados en «Varios clientes a la vez». */
+  protected readonly selectedClients = signal<number[]>([]);
+  protected readonly selectedClientSet = computed(() => new Set(this.selectedClients()));
+  protected readonly clientSearch = signal('');
+  /** Solo el administrador crea el plan general de los clientes regulares. */
+  protected readonly canCreateGeneral = computed(() => this.auth.isAdmin() && this.canCreate());
+  protected readonly regularClients = computed(() => this.clients().filter((client) => client.tipo === 'regular'));
+  protected readonly visibleClients = computed(() => {
+    const query = this.clientSearch().trim().toLowerCase();
+    return this.clients().filter(
+      (client) =>
+        !query ||
+        client.usuario_detalle.nombre.toLowerCase().includes(query) ||
+        client.usuario_detalle.correo.toLowerCase().includes(query),
+    );
+  });
+  /** Tipo del cliente elegido en «Un cliente». */
+  protected readonly selectedClientType = computed(
+    () => this.clients().find((client) => client.usuario === this.clientValue())?.tipo ?? null,
+  );
+  /** El plan de un cliente regular no lleva entrenador; el personalizado sí. */
+  protected readonly needsTrainer = computed(
+    () => this.target() === 'one' && this.selectedClientType() !== 'regular',
+  );
   protected readonly canCreate = computed(() => this.auth.hasPermission('planes-entrenamiento:create'));
   protected readonly canEditPlan = computed(() => this.auth.hasPermission('planes-entrenamiento:edit'));
   /** Armar días reemplaza sus filas: el servidor exige editar plan y filas. */
@@ -434,7 +475,12 @@ export class TrainingPlansPage implements OnInit {
 
   /** El entrenador queda fijo; el administrador elige entre los asignados. */
   private syncTrainer(): void {
+    this.syncValidators();
     if (this.editing()) return;
+    if (!this.needsTrainer()) {
+      this.form.controls.entrenador.setValue(0, { emitEvent: false });
+      return;
+    }
     if (this.isTrainer()) {
       this.form.controls.entrenador.setValue(this.myTrainerId());
       return;
@@ -446,9 +492,46 @@ export class TrainingPlansPage implements OnInit {
     }
   }
 
+  /** Cliente y entrenador solo son obligatorios cuando el plan es para un cliente. */
+  private syncValidators(): void {
+    const { cliente, entrenador } = this.form.controls;
+    const one = this.target() === 'one';
+    cliente.setValidators(one ? [Validators.required, Validators.min(1)] : []);
+    entrenador.setValidators(one && this.needsTrainer() ? [Validators.required, Validators.min(1)] : []);
+    cliente.updateValueAndValidity({ emitEvent: false });
+    entrenador.updateValueAndValidity({ emitEvent: false });
+  }
+
+  protected chooseTarget(target: PlanTarget): void {
+    this.target.set(target);
+    this.formError.set(null);
+    this.serverErrors.set({});
+    if (target === 'regulares') this.selectedClients.set([]);
+    this.syncTrainer();
+  }
+
+  protected toggleClient(id: number): void {
+    this.selectedClients.update((ids) => (ids.includes(id) ? ids.filter((item) => item !== id) : [...ids, id]));
+  }
+
+  protected selectAllVisible(): void {
+    const visible = this.visibleClients().map((client) => client.usuario);
+    const all = visible.every((id) => this.selectedClientSet().has(id));
+    this.selectedClients.update((ids) =>
+      all ? ids.filter((id) => !visible.includes(id)) : [...new Set([...ids, ...visible])],
+    );
+  }
+
+  protected clientTypeLabel(type: string | null | undefined): string {
+    return type === 'regular' ? 'Solo membresía' : 'Personalizado';
+  }
+
   /** «Crear entrenamiento»: datos del plan y, en la misma ventana, la semana con sus ejercicios. */
-  protected async openCreate(clientId = 0): Promise<void> {
+  protected async openCreate(clientId = 0, target: PlanTarget = 'one'): Promise<void> {
     if (this.builderMode() === 'edit' && !(await this.confirmDiscard())) return;
+    this.target.set(target);
+    this.selectedClients.set([]);
+    this.clientSearch.set('');
     this.editing.set(null);
     this.createdPlan = null;
     this.formError.set(null);
@@ -472,12 +555,13 @@ export class TrainingPlansPage implements OnInit {
 
   protected openEdit(plan: TrainingPlan): void {
     if (this.builderMode() === 'edit') this.builderMode.set('closed');
+    this.target.set('one');
     this.editing.set(plan);
     this.formError.set(null);
     this.serverErrors.set({});
     this.form.reset({
       cliente: plan.cliente,
-      entrenador: plan.entrenador,
+      entrenador: plan.entrenador ?? 0,
       nombre: plan.nombre,
       objetivo: plan.objetivo,
       fecha_inicio: dateInput(plan.fecha_inicio),
@@ -487,6 +571,7 @@ export class TrainingPlansPage implements OnInit {
     });
     this.clientValue.set(plan.cliente);
     this.form.controls.cliente.disable();
+    this.syncValidators();
     this.modalOpen.set(true);
   }
 
@@ -518,10 +603,14 @@ export class TrainingPlansPage implements OnInit {
       this.formError.set('Revisa las series y repeticiones marcadas en rojo en la rutina.');
       return;
     }
+    if (!this.editing() && this.target() !== 'one') {
+      this.saveForMany();
+      return;
+    }
     const raw = this.form.getRawValue();
     const editing = this.editing();
     const payload: Record<string, unknown> = {
-      entrenador: raw.entrenador,
+      entrenador: this.needsTrainer() ? raw.entrenador : null,
       nombre: raw.nombre.trim(),
       objetivo: raw.objetivo.trim(),
       fecha_inicio: raw.fecha_inicio,
@@ -568,6 +657,70 @@ export class TrainingPlansPage implements OnInit {
             : error instanceof ApiError
               ? error.message
               : 'No se pudo guardar el plan.',
+        );
+      },
+    });
+  }
+
+  /** Un mismo plan, con su semana, para todos los regulares o para los clientes elegidos. */
+  private saveForMany(): void {
+    const target = this.target();
+    if (target === 'varios' && !this.selectedClients().length) {
+      this.formError.set('Marca al menos un cliente.');
+      return;
+    }
+    if (target === 'regulares' && !this.regularClients().length) {
+      this.formError.set('No hay clientes regulares activos para recibir el plan general.');
+      return;
+    }
+    const raw = this.form.getRawValue();
+    const dias: Record<string, unknown> = {};
+    if (this.createWithRoutine()) {
+      for (const day of WEEK_DAYS) {
+        const draft = this.week()[day.value];
+        if (!draft.rows.length && !draft.titulo.trim() && !draft.musculos.length) continue;
+        dias[day.value] = {
+          titulo: draft.titulo.trim(),
+          musculos: draft.musculos,
+          ejercicios: this.dayPayload(draft),
+        };
+      }
+    }
+    const payload: Record<string, unknown> = {
+      destino: target === 'regulares' ? 'regulares' : 'clientes',
+      nombre: raw.nombre.trim(),
+      objetivo: raw.objetivo.trim(),
+      fecha_inicio: raw.fecha_inicio,
+      fecha_fin: raw.fecha_fin || null,
+      activo: raw.activo,
+      observaciones: raw.observaciones.trim() || null,
+      dias,
+    };
+    if (target === 'varios') payload['clientes'] = this.selectedClients();
+    this.saving.set(true);
+    this.api.post<ManyPlansResponse>('planes-entrenamiento/crear-para-varios/', payload).subscribe({
+      next: (response) => {
+        this.saving.set(false);
+        this.modalOpen.set(false);
+        this.closeBuilder();
+        this.toast.success(
+          response.plan_general ? 'Plan general creado' : 'Planes creados',
+          `${response.creados} ${response.creados === 1 ? 'cliente recibió' : 'clientes recibieron'} su propia copia. ` +
+            'Puedes editar la de cada uno por separado.',
+        );
+        this.selectedId.set(null);
+        this.load(response.planes[0]);
+      },
+      error: (error: unknown) => {
+        this.saving.set(false);
+        const fields = erroresDelServidor(error);
+        this.serverErrors.set(fields);
+        this.formError.set(
+          Object.keys(fields).length
+            ? Object.values(fields).join(' ')
+            : error instanceof ApiError
+              ? error.message
+              : 'No se pudieron crear los planes.',
         );
       },
     });

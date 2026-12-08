@@ -292,7 +292,7 @@ export class AttendancePage implements OnInit {
 
     const user = this.auth.user();
     const isMine = user?.id === record.cliente || user?.correo === record.cliente_detalle?.correo;
-    if (isMine || this.auth.roleName() === 'cliente') {
+    if (isMine || this.auth.isClient()) {
       this.api.post<CheckInResponse>('asistencias/registrar-salida/', {}).subscribe({
         next: (res) => {
           this.checking.set(false);
@@ -340,7 +340,7 @@ export class AttendancePage implements OnInit {
 
     // Registrar entrada directamente con 1 toque sin abrir ventana
     this.checking.set(true);
-    if (this.auth.roleName() === 'cliente' || !this.auth.hasPermission('asistencias:create')) {
+    if (this.auth.isClient() || !this.auth.hasPermission('asistencias:create')) {
       this.api.post<CheckInResponse>('asistencias/registrar-entrada/', {}).subscribe({
         next: (res) => {
           this.checking.set(false);

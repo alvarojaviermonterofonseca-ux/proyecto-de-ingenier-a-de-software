@@ -304,7 +304,7 @@
       <div class="form-section">
         <h3>Perfil de {{ roleLabel(profileRole()) }}</h3>
         <div class="form-grid">
-          @if (profileRole() === 'cliente') {
+          @if (isClientRole(profileRole())) {
             <div class="field" [class.has-error]="fieldError('tipo_documento')">
               <label for="create-tipo">Tipo de documento</label>
               @if (fieldError('tipo_documento'); as mensaje) {
@@ -422,7 +422,7 @@
               </select>
             </div>
           }
-          @if (profileRole() !== 'cliente') {
+          @if (!isClientRole(profileRole())) {
             <div class="field" [class.has-error]="fieldError('fecha_ingreso')">
               <label for="create-ingreso">Fecha de ingreso</label>
               @if (fieldError('fecha_ingreso'); as mensaje) {

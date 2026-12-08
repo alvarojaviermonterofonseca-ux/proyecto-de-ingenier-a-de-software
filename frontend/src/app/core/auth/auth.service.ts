@@ -4,6 +4,7 @@ import { Observable, firstValueFrom, switchMap, tap } from 'rxjs';
 
 import { environment } from '../../../environments/environment';
 import type { CurrentUser, LoginResponse, RegisterPayload } from '../api/api.models';
+import { isClientRole } from '../rbac/permissions';
 import { SESSION_EXPIRED_EVENT, TokenStorage } from './token-storage.service';
 
 @Injectable({ providedIn: 'root' })
@@ -22,6 +23,8 @@ export class AuthService {
   readonly restoring = this._restoring.asReadonly();
   readonly authenticated = computed(() => this._user() !== null);
   readonly roleName = computed(() => this._user()?.rol_detalle?.nombre ?? null);
+  /** Cliente personalizado o regular (rol principal). */
+  readonly isClient = computed(() => isClientRole(this.roleName()));
   readonly isAdmin = computed(
     () =>
       this._user()?.es_administrador === true ||

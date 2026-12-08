@@ -9,7 +9,7 @@ import type { PaginatedResponse, Role, UserDetail, UserSummary } from '../../cor
 import { AuthService } from '../../core/auth/auth.service';
 import { ConfirmService } from '../../core/ui/confirm.service';
 import { ToastService } from '../../core/ui/toast.service';
-import { roleLabel } from '../../core/rbac/permissions';
+import { isClientRole, roleLabel } from '../../core/rbac/permissions';
 import { humanize } from '../../core/utils/format';
 import { AvatarComponent } from '../../shared/avatar.component';
 import { EmptyStateComponent } from '../../shared/empty-state.component';
@@ -276,6 +276,7 @@ export class UsersPage implements OnInit {
   }
 
   protected roleLabel = roleLabel;
+  protected isClientRole = isClientRole;
   protected humanize = humanize;
 
   private loadRoles(): void {
@@ -311,7 +312,7 @@ export class UsersPage implements OnInit {
       recepcionista: ['fecha_ingreso', 'turno_preferido'],
       administrador: ['cargo', 'fecha_ingreso', 'nivel_permisos'],
     };
-    for (const field of fieldsByRole[role ?? ''] ?? []) {
+    for (const field of fieldsByRole[isClientRole(role) ? 'cliente' : role ?? ''] ?? []) {
       if (values[field]) {
         profile[field] = values[field];
       }
