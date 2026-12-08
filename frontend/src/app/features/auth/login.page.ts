@@ -14,7 +14,7 @@ import { ThemeService } from '../../core/ui/theme.service';
 import { ToastService } from '../../core/ui/toast.service';
 import { IconComponent } from '../../shared/icon.component';
 
-type AuthMode = 'login' | 'registro';
+type AuthMode = 'login' | 'registro' | 'recuperar';
 
 @Component({
   selector: 'app-login-page',
@@ -43,15 +43,34 @@ export class LoginPage {
   protected readonly showRegisterPassword = signal(false);
 
   protected readonly form = this.formBuilder.nonNullable.group({
-    correo: ['', [Validators.required, Validators.email]],
+    identificador: ['', [Validators.required, Validators.maxLength(254)]],
     contrasena: ['', [Validators.required]],
   });
+
+  /** Recuperación: paso 1 pide el correo; paso 2, el código y la nueva contraseña. */
+  protected readonly recoverStep = signal<1 | 2>(1);
+  protected readonly recovering = signal(false);
+  protected readonly recoverError = signal<string | null>(null);
+  protected readonly recoverInfo = signal<string | null>(null);
 
   private readonly passwordsMatch = (group: AbstractControl): ValidationErrors | null => {
     const contrasena = group.get('contrasena')?.value;
     const confirmar = group.get('confirmar')?.value;
     return contrasena === confirmar ? null : { passwordsMismatch: true };
   };
+
+  protected readonly recoverForm = this.formBuilder.nonNullable.group({
+    correo: ['', [Validators.required, Validators.email]],
+  });
+
+  protected readonly resetForm = this.formBuilder.nonNullable.group(
+    {
+      codigo: ['', [Validators.required, Validators.pattern(/^\d{6}$/)]],
+      contrasena: ['', [Validators.required, Validators.minLength(8)]],
+      confirmar: ['', [Validators.required]],
+    },
+    { validators: this.passwordsMatch },
+  );
 
   protected readonly registerForm = this.formBuilder.nonNullable.group(
     {
@@ -72,8 +91,8 @@ export class LoginPage {
       return;
     }
     this.loading.set(true);
-    const { correo, contrasena } = this.form.getRawValue();
-    this.auth.login(correo.trim(), contrasena).subscribe({
+    const { identificador, contrasena } = this.form.getRawValue();
+    this.auth.login(identificador.trim(), contrasena).subscribe({
       next: (user) => {
         this.loading.set(false);
         this.toast.success(`Bienvenido, ${user.nombre.split(' ')[0]}`);
@@ -124,8 +143,63 @@ export class LoginPage {
     this.mode.set('registro');
   }
 
+  protected openRecover(): void {
+    this.error.set(null);
+    this.recoverError.set(null);
+    this.recoverInfo.set(null);
+    this.recoverStep.set(1);
+    const typed = this.form.controls.identificador.value.trim();
+    this.recoverForm.reset({ correo: typed.includes('@') ? typed : '' });
+    this.resetForm.reset();
+    this.mode.set('recuperar');
+  }
+
+  protected requestCode(): void {
+    this.recoverError.set(null);
+    if (this.recoverForm.invalid) {
+      this.recoverForm.markAllAsTouched();
+      return;
+    }
+    this.recovering.set(true);
+    this.auth.requestPasswordReset(this.recoverForm.controls.correo.value.trim()).subscribe({
+      next: (response) => {
+        this.recovering.set(false);
+        this.recoverInfo.set(response.mensaje);
+        this.recoverStep.set(2);
+      },
+      error: (error: unknown) => {
+        this.recovering.set(false);
+        this.recoverError.set(this.registrationMessage(error));
+      },
+    });
+  }
+
+  protected confirmReset(): void {
+    this.recoverError.set(null);
+    if (this.resetForm.invalid) {
+      this.resetForm.markAllAsTouched();
+      return;
+    }
+    const correo = this.recoverForm.controls.correo.value.trim();
+    const { codigo, contrasena } = this.resetForm.getRawValue();
+    this.recovering.set(true);
+    this.auth.confirmPasswordReset(correo, codigo.trim(), contrasena).subscribe({
+      next: () => {
+        this.recovering.set(false);
+        this.toast.success('Contraseña actualizada. Ya puedes iniciar sesión.');
+        this.form.reset({ identificador: correo, contrasena: '' });
+        this.mode.set('login');
+      },
+      error: (error: unknown) => {
+        this.recovering.set(false);
+        this.recoverError.set(this.registrationMessage(error));
+      },
+    });
+  }
+
   protected openLogin(): void {
     this.registerError.set(null);
+    this.recoverError.set(null);
     this.showRegisterPassword.set(false);
     this.registerForm.reset();
     this.mode.set('login');
