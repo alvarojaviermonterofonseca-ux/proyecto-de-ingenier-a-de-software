@@ -33,6 +33,7 @@ interface TeamProfileRow {
     correo: string;
     telefono: string | null;
     is_active: boolean;
+    foto_version?: number | null;
   };
   is_active: boolean;
   especialidad?: string | null;

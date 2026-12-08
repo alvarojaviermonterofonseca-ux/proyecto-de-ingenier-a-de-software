@@ -7,7 +7,27 @@
     />
 
     <section class="profile-hero card">
-      <app-avatar [name]="user.nombre" [size]="72" />
+      <div class="profile-photo">
+        <app-avatar [name]="user.nombre" [userId]="user.id" [photo]="user.foto_version" [size]="88" />
+        <div class="profile-photo__actions">
+          <label class="button button--secondary button--sm" [class.is-disabled]="photoBusy()">
+            <app-icon name="camera" [size]="14" />
+            {{ user.foto_version ? 'Cambiar foto' : 'Subir foto' }}
+            <input
+              class="sr-only"
+              type="file"
+              accept="image/jpeg,image/png,image/webp"
+              [disabled]="photoBusy()"
+              (change)="onPhotoSelected($event)"
+            />
+          </label>
+          @if (user.foto_version) {
+            <button class="button button--ghost button--sm" type="button" [disabled]="photoBusy()" (click)="removePhoto()">
+              Quitar
+            </button>
+          }
+        </div>
+      </div>
       <div class="profile-hero__identity">
         <div class="profile-hero__name">
           <h2>{{ user.nombre }}</h2>
@@ -119,6 +139,47 @@
           </p>
         }
       </section>
+
+      @if (auth.isClient()) {
+        <section class="card membership-card">
+          <header class="section-header">
+            <h3>Mi membresía</h3>
+          </header>
+          @if (membership.current()?.membresia; as plan) {
+            <dl class="detail-list detail-list--stacked">
+              <div>
+                <dt>Plan</dt>
+                <dd>{{ plan.nombre }}</dd>
+              </div>
+              <div>
+                <dt>Vence</dt>
+                <dd>{{ formatDate(plan.fecha_fin) }}</dd>
+              </div>
+              <div>
+                <dt>Días restantes</dt>
+                <dd>
+                  @if (plan.dias_restantes >= 0) {
+                    <strong>{{ plan.dias_restantes }}</strong>
+                  } @else {
+                    <span class="tag tag--danger">Vencida</span>
+                  }
+                  @if (membership.current()?.nivel === 'por_vencer') {
+                    <span class="tag tag--warning">Por vencer</span>
+                  }
+                </dd>
+              </div>
+            </dl>
+            @if (membership.current()?.aviso) {
+              <p class="hint">
+                <app-icon name="mail" [size]="14" />
+                Te avisamos por correo y en la app 7, 3 y 1 día antes del vencimiento y ese día.
+              </p>
+            }
+          } @else {
+            <p class="hint">No tienes una membresía registrada. Pregunta en la recepción.</p>
+          }
+        </section>
+      }
 
       <section class="card">
         <header class="section-header">

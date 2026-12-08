@@ -17,6 +17,7 @@ import {
 } from '../../../core/forms/field-errors';
 import { isClientRole, roleLabel } from '../../../core/rbac/permissions';
 import { ConfirmService } from '../../../core/ui/confirm.service';
+import { ProfilePhotoService } from '../../../core/ui/profile-photo.service';
 import { ToastService } from '../../../core/ui/toast.service';
 import { formatDate } from '../../../core/utils/format';
 import { AvatarComponent } from '../../../shared/avatar.component';
@@ -54,6 +55,8 @@ export class AuthorizedUsersPage implements OnInit {
   private readonly formBuilder = inject(FormBuilder);
   private readonly destroyRef = inject(DestroyRef);
   protected readonly auth = inject(AuthService);
+  private readonly photos = inject(ProfilePhotoService);
+  protected readonly photoBusy = signal(false);
 
   protected readonly users = signal<UserSummary[]>([]);
   protected readonly roles = signal<Role[]>([]);
@@ -607,5 +610,55 @@ export class AuthorizedUsersPage implements OnInit {
       }
     }
     return profile;
+  }
+
+  protected onPhotoSelected(user: UserDetail, event: Event): void {
+    const input = event.target as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = '';
+    if (!file) return;
+    if (file.size > 5 * 1024 * 1024) {
+      this.toast.error('La foto supera 5 MB.');
+      return;
+    }
+    this.photoBusy.set(true);
+    this.photos
+      .upload(`usuarios/${user.id}/foto/`, file)
+      .then(({ foto_version }) => this.photoChanged(user.id, foto_version, 'Foto actualizada'))
+      .catch((error: unknown) => this.photoFailed(error));
+  }
+
+  protected async removePhoto(user: UserDetail): Promise<void> {
+    const ok = await this.confirm.confirm({
+      title: 'Quitar foto',
+      message: `Se eliminará la foto de perfil de ${user.nombre}.`,
+      confirmLabel: 'Quitar',
+      tone: 'danger',
+    });
+    if (!ok) return;
+    this.photoBusy.set(true);
+    this.photos
+      .remove(`usuarios/${user.id}/foto/`)
+      .then(({ foto_version }) => this.photoChanged(user.id, foto_version, 'Foto quitada'))
+      .catch((error: unknown) => this.photoFailed(error));
+  }
+
+  private photoChanged(userId: number, version: number | null, message: string): void {
+    this.photoBusy.set(false);
+    this.photos.forget(userId);
+    this.users.update((users) => users.map((row) => (row.id === userId ? { ...row, foto_version: version } : row)));
+    const current = this.detail();
+    if (current?.id === userId) this.detail.set({ ...current, foto_version: version });
+    if (this.auth.user()?.id === userId) this.auth.refresh().subscribe({ error: () => undefined });
+    this.toast.success(message);
+  }
+
+  private photoFailed(error: unknown): void {
+    this.photoBusy.set(false);
+    const message =
+      error instanceof ApiError
+        ? Object.values(error.fieldErrors()).filter(Boolean).join(' ') || error.message
+        : 'No se pudo guardar la foto.';
+    this.toast.error(message);
   }
 }

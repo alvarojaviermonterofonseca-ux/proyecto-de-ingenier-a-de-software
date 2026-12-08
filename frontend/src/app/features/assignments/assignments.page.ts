@@ -26,7 +26,7 @@ interface Professional {
 interface AssignmentRow {
   id: number;
   cliente: number;
-  cliente_detalle: { usuario: number; nombre: string; correo: string };
+  cliente_detalle: { usuario: number; nombre: string; correo: string; foto_version?: number | null };
   entrenador?: number;
   entrenador_detalle?: { usuario: number; nombre: string; correo: string; especialidad: string | null };
   terapeuta?: number;

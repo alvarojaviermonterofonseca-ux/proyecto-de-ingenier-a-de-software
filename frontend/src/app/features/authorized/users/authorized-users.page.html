@@ -71,7 +71,7 @@
               >
                 <td>
                   <button class="row-target" type="button" (click)="select(user)">
-                    <app-avatar [name]="user.nombre" [size]="32" />
+                    <app-avatar [name]="user.nombre" [userId]="user.id" [photo]="user.foto_version" [size]="32" />
                     <span>
                       <strong>{{ user.nombre }}</strong>
                       <small>{{ user.correo }}</small>
@@ -109,13 +109,34 @@
       @if (detail(); as user) {
       <div class="record">
         <header class="record__head">
-          <app-avatar [name]="user.nombre" [size]="46" />
+          <app-avatar [name]="user.nombre" [userId]="user.id" [photo]="user.foto_version" [size]="46" />
           <div>
             <h2>{{ user.nombre }}</h2>
             <p>{{ user.correo }}</p>
           </div>
           <app-status-badge [label]="statusOf(user)" [tone]="toneOf(user)" />
         </header>
+
+        @if (auth.isAdmin()) {
+          <div class="record__photo">
+            <label class="button button--secondary button--sm" [class.is-disabled]="photoBusy()">
+              <app-icon name="camera" [size]="14" />
+              {{ user.foto_version ? 'Cambiar foto' : 'Subir foto' }}
+              <input
+                class="sr-only"
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                [disabled]="photoBusy()"
+                (change)="onPhotoSelected(user, $event)"
+              />
+            </label>
+            @if (user.foto_version) {
+              <button class="button button--ghost button--sm" type="button" [disabled]="photoBusy()" (click)="removePhoto(user)">
+                Quitar foto
+              </button>
+            }
+          </div>
+        }
 
         <dl class="record__fields">
           <div>

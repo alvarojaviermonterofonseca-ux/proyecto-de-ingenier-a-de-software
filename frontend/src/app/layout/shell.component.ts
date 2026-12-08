@@ -8,6 +8,7 @@ import type { ResourceAlias, ResourceCounts } from '../core/api/api.models';
 import { AuthService } from '../core/auth/auth.service';
 import { LoadingService } from '../core/api/loading.service';
 import { ConfirmService } from '../core/ui/confirm.service';
+import { MembershipService } from '../core/ui/membership.service';
 import { ThemeService } from '../core/ui/theme.service';
 import { ToastService } from '../core/ui/toast.service';
 import { roleLabel } from '../core/rbac/permissions';
@@ -40,6 +41,7 @@ export class ShellComponent {
   private readonly toast = inject(ToastService);
   private readonly router = inject(Router);
   private readonly destroyRef = inject(DestroyRef);
+  protected readonly membership = inject(MembershipService);
 
   protected readonly sidebarOpen = signal(false);
   protected readonly pageTitle = signal('Inicio');
@@ -76,6 +78,12 @@ export class ShellComponent {
 
   constructor() {
     this.loadCounts();
+    // Al entrar, el cliente ve si su membresía está por vencer (y el servidor
+    // envía los avisos pendientes por correo y WhatsApp).
+    this.membership.clear();
+    if (this.auth.isClient()) {
+      this.membership.load();
+    }
     this.loadAliases();
     // Esperar al primer NavigationEnd para tener el snapshot completo del router
     this.router.events

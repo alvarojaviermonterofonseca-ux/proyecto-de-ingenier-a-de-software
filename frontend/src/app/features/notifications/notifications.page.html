@@ -85,7 +85,7 @@
               <p>{{ notification.mensaje }}</p>
               <footer>
                 <span class="recipient">
-                  <app-avatar [name]="notification.usuario_detalle.nombre" [size]="22" />
+                  <app-avatar [name]="notification.usuario_detalle.nombre" [userId]="notification.usuario_detalle.id" [photo]="notification.usuario_detalle.foto_version" [size]="22" />
                   {{ notification.usuario_detalle.nombre }}
                 </span>
                 <span>

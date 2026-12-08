@@ -50,7 +50,7 @@
           <article class="plan-card">
             <header>
               <div class="plan-card__client">
-                <app-avatar [name]="plan.cliente_detalle.nombre" [size]="38" />
+                <app-avatar [name]="plan.cliente_detalle.nombre" [userId]="plan.cliente_detalle.usuario" [photo]="plan.cliente_detalle.foto_version" [size]="38" />
                 <div>
                   <strong>{{ plan.nombre }}</strong>
                   <span>{{ plan.cliente_detalle.nombre }}</span>

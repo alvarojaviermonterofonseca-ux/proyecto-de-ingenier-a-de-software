@@ -62,6 +62,7 @@ export interface UserSummary {
   username: string | null;
   correo: string;
   telefono: string | null;
+  foto_version?: number | null;
   is_active: boolean;
   perfil_detalle: ProfileSummary | null;
 }
@@ -86,6 +87,8 @@ export interface UserDetail {
   correo: string;
   telefono: string | null;
   telefono_verificado?: boolean;
+  /** Cambia con cada foto nueva; null si no tiene foto. */
+  foto_version?: number | null;
   is_active: boolean;
   created_at: string;
   updated_at: string;
@@ -256,6 +259,7 @@ export interface ClientTrainerAssignment {
     usuario: number;
     nombre: string;
     correo: string;
+    foto_version?: number | null;
   };
   entrenador: number;
   entrenador_detalle: {
@@ -279,6 +283,7 @@ export interface ClientTherapistAssignment {
     usuario: number;
     nombre: string;
     correo: string;
+    foto_version?: number | null;
   };
   terapeuta: number;
   terapeuta_detalle: {
@@ -302,6 +307,7 @@ export interface Attendance {
     usuario: number;
     nombre: string;
     correo: string;
+    foto_version?: number | null;
   };
   entrada_at: string;
   salida_at: string | null;
@@ -319,6 +325,7 @@ export interface Workout {
     usuario: number;
     nombre: string;
     correo: string;
+    foto_version?: number | null;
   };
   entrenador: number | null;
   entrenador_detalle: {
@@ -357,6 +364,7 @@ export interface TrainingPlan {
     usuario: number;
     nombre: string;
     correo: string;
+    foto_version?: number | null;
   };
   /** Vacío en los planes de clientes regulares (no tienen entrenador). */
   entrenador: number | null;
@@ -435,6 +443,7 @@ export interface NutritionPlan {
     usuario: number;
     nombre: string;
     correo: string;
+    foto_version?: number | null;
   };
   responsable: number;
   responsable_detalle: {
@@ -474,6 +483,7 @@ export interface FoodRecord {
     usuario: number;
     nombre: string;
     correo: string;
+    foto_version?: number | null;
   };
   comida: number | null;
   comida_nombre: string | null;
@@ -587,4 +597,19 @@ export interface ResourceAlias {
   nombre_original: string;
   nombre_actual: string;
   tiene_alias: boolean;
+}
+
+export interface MyMembership {
+  membresia: {
+    id: number;
+    nombre: string;
+    tipo: string;
+    estado: string;
+    fecha_inicio: string;
+    fecha_fin: string;
+    dias_restantes: number;
+  } | null;
+  aviso: boolean;
+  nivel: 'vigente' | 'por_vencer' | 'vencida' | null;
+  mensaje: string | null;
 }
