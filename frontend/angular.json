@@ -23,7 +23,8 @@
                 "input": "public"
               }
             ],
-            "styles": ["src/styles.css"]
+            "allowedCommonJsDependencies": ["leaflet"],
+            "styles": ["node_modules/leaflet/dist/leaflet.css", "src/styles.css"]
           },
           "configurations": {
             "production": {
@@ -67,7 +68,7 @@
           "options": {
             "tsConfig": "tsconfig.spec.json",
             "polyfills": ["zone.js", "zone.js/testing"],
-            "styles": ["src/styles.css"]
+            "styles": ["node_modules/leaflet/dist/leaflet.css", "src/styles.css"]
           }
         }
       }

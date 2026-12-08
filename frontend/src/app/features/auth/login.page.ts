@@ -96,7 +96,7 @@ export class LoginPage {
       next: (user) => {
         this.loading.set(false);
         this.toast.success(`Bienvenido, ${user.nombre.split(' ')[0]}`);
-        void this.router.navigateByUrl(this.returnUrl());
+        void this.router.navigateByUrl(this.auth.isPlatform() ? '/plataforma' : this.returnUrl());
       },
       error: (error: unknown) => {
         this.loading.set(false);

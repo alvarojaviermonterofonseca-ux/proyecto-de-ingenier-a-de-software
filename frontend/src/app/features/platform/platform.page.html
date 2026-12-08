@@ -1,0 +1,390 @@
+<div class="platform">
+  <header class="platform__bar">
+    <div class="platform__brand">
+      <span class="platform__mark"><app-icon name="dumbbell" [size]="20" /></span>
+      <span>
+        <strong>Gym Control Pro</strong>
+        <small>Plataforma</small>
+      </span>
+    </div>
+    <div class="platform__actions">
+      <button
+        class="icon-button"
+        type="button"
+        (click)="theme.toggle()"
+        [attr.aria-label]="theme.theme() === 'dark' ? 'Cambiar a tema claro' : 'Cambiar a tema oscuro'"
+      >
+        <app-icon [name]="theme.theme() === 'dark' ? 'sun' : 'moon'" [size]="18" />
+      </button>
+      <span class="platform__who">
+        <app-icon name="shield" [size]="16" />
+        {{ auth.user()?.nombre }}
+      </span>
+      <button class="button button--secondary" type="button" (click)="logout()">
+        <app-icon name="logout" [size]="16" />
+        Salir
+      </button>
+    </div>
+  </header>
+
+  <main class="platform__content fade-in">
+    <section class="platform__heading">
+      <div>
+        <span class="eyebrow">Superusuario</span>
+        <h1>Gimnasios de la plataforma</h1>
+        <p>
+          Crea gimnasios con su primer administrador, entrega el código que usan sus clientes al
+          registrarse y marca dónde queda cada sede. Los administradores de los gimnasios no ven esta sección.
+        </p>
+      </div>
+      <button class="button button--primary" type="button" (click)="openCreate()">
+        <app-icon name="plus" [size]="17" />
+        Nuevo gimnasio
+      </button>
+    </section>
+
+    <section class="platform__stats" aria-label="Resumen">
+      <div class="card platform__stat">
+        <span>Gimnasios</span>
+        <strong>{{ gyms().length }}</strong>
+      </div>
+      <div class="card platform__stat">
+        <span>Activos</span>
+        <strong>{{ activeCount() }}</strong>
+      </div>
+      <div class="card platform__stat">
+        <span>Usuarios en total</span>
+        <strong>{{ userCount() }}</strong>
+      </div>
+    </section>
+
+    @if (loadError()) {
+      <div class="notice notice--error" role="alert">
+        <app-icon name="alert" [size]="18" />
+        <span>{{ loadError() }}</span>
+        <button class="button button--ghost" type="button" (click)="load()">Reintentar</button>
+      </div>
+    }
+
+    <section class="card">
+      <header class="section-header">
+        <h3>Mapa de sedes</h3>
+        <span class="hint">{{ mapPoints().length }} de {{ gyms().length }} con ubicación</span>
+      </header>
+      <app-gym-map [points]="mapPoints()" height="300px" />
+    </section>
+
+    <section class="card">
+      <header class="section-header">
+        <h3>Gimnasios</h3>
+      </header>
+      @if (loading()) {
+        <p class="hint">Cargando gimnasios...</p>
+      } @else if (!gyms().length) {
+        <p class="hint">Aún no hay gimnasios. Crea el primero con «Nuevo gimnasio».</p>
+      } @else {
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Gimnasio</th>
+                <th>Código</th>
+                <th>Administradores</th>
+                <th>Usuarios</th>
+                <th>Ubicación</th>
+                <th>Estado</th>
+                <th><span class="sr-only">Acciones</span></th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (gym of gyms(); track gym.id) {
+                <tr>
+                  <td class="platform__name">
+                    <strong>{{ gym.nombre }}</strong>
+                    <div class="platform__muted">
+                      {{ place(gym) }}
+                    </div>
+                  </td>
+                  <td>
+                    <button
+                      class="platform__code"
+                      type="button"
+                      (click)="copyCode(gym)"
+                      [attr.aria-label]="'Copiar el código ' + displayCode(gym.codigo)"
+                      title="Copiar código"
+                    >
+                      {{ displayCode(gym.codigo) }}
+                      <app-icon name="clipboard" [size]="14" />
+                    </button>
+                  </td>
+                  <td>
+                    @for (admin of gym.administradores; track admin.id) {
+                      <div>
+                        {{ admin.nombre }}
+                        <div class="platform__muted">{{ admin.correo }}</div>
+                      </div>
+                    } @empty {
+                      <span class="platform__muted">Sin administrador</span>
+                    }
+                  </td>
+                  <td>{{ gym.total_usuarios }}</td>
+                  <td>
+                    @if (gym.latitud !== null && gym.longitud !== null) {
+                      <a class="platform__link" [href]="mapLink(gym)" target="_blank" rel="noopener noreferrer">
+                        Ver en el mapa
+                        <app-icon name="external-link" [size]="13" />
+                      </a>
+                    } @else {
+                      <span class="tag tag--muted">Sin ubicación</span>
+                    }
+                  </td>
+                  <td>
+                    @if (gym.is_active) {
+                      <span class="tag tag--success">Activo</span>
+                    } @else {
+                      <span class="tag tag--danger">Inactivo</span>
+                    }
+                  </td>
+                  <td class="platform__row-actions">
+                    <button class="icon-button" type="button" (click)="openEdit(gym)" [attr.aria-label]="'Editar ' + gym.nombre" title="Editar">
+                      <app-icon name="edit" [size]="16" />
+                    </button>
+                    <button
+                      class="icon-button"
+                      type="button"
+                      (click)="openAddAdmin(gym)"
+                      [attr.aria-label]="'Agregar administrador a ' + gym.nombre"
+                      title="Agregar administrador"
+                    >
+                      <app-icon name="user-plus" [size]="16" />
+                    </button>
+                    <button
+                      class="icon-button"
+                      type="button"
+                      (click)="toggleActive(gym)"
+                      [attr.aria-label]="(gym.is_active ? 'Desactivar ' : 'Activar ') + gym.nombre"
+                      [title]="gym.is_active ? 'Desactivar' : 'Activar'"
+                    >
+                      <app-icon [name]="gym.is_active ? 'pause-circle' : 'check-circle'" [size]="16" />
+                    </button>
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      }
+    </section>
+  </main>
+
+  <app-modal
+    [open]="gymModal() !== null"
+    [title]="gymModal() === 'crear' ? 'Nuevo gimnasio' : 'Editar gimnasio'"
+    [subtitle]="gymModal() === 'crear' ? 'El código se genera al guardar.' : 'Código ' + displayCode(editing()?.codigo ?? '')"
+    size="wide"
+    (closed)="closeGymModal()"
+  >
+    @if (formError()) {
+      <div class="notice notice--error" role="alert">
+        <app-icon name="alert" [size]="18" />
+        <span>{{ formError() }}</span>
+      </div>
+    }
+    <form (ngSubmit)="saveGym()" [formGroup]="gymForm" novalidate>
+      <h4 class="platform__form-title">Datos del gimnasio</h4>
+      <div class="form-grid">
+        <div class="field field--full">
+          <label for="gym-nombre">Nombre</label>
+          <input id="gym-nombre" formControlName="nombre" placeholder="Gym Norte" />
+          @if (gymForm.controls.nombre.touched && gymForm.controls.nombre.invalid) {
+            <p class="field-error">Escribe el nombre del gimnasio.</p>
+          }
+        </div>
+        <div class="field">
+          <label for="gym-nit">NIT <span class="field-optional">(opcional)</span></label>
+          <input id="gym-nit" formControlName="nit" />
+        </div>
+        <div class="field">
+          <label for="gym-ciudad">Ciudad</label>
+          <input id="gym-ciudad" formControlName="ciudad" />
+        </div>
+        <div class="field field--full">
+          <label for="gym-direccion">Dirección</label>
+          <input id="gym-direccion" formControlName="direccion" />
+        </div>
+        <div class="field">
+          <label for="gym-telefono">Teléfono</label>
+          <input id="gym-telefono" type="tel" formControlName="telefono" />
+        </div>
+        <div class="field">
+          <label for="gym-correo">Correo</label>
+          <input id="gym-correo" type="email" formControlName="correo" />
+          @if (gymForm.controls.correo.touched && gymForm.controls.correo.invalid) {
+            <p class="field-error">Escribe un correo válido.</p>
+          }
+        </div>
+      </div>
+
+      <h4 class="platform__form-title">Ubicación GPS</h4>
+      <p class="hint">Haz clic en el mapa donde queda la sede, o usa la ubicación de este equipo si estás allí.</p>
+      @if (gymModal() !== null) {
+        <app-gym-map [points]="formPoints()" [editable]="true" height="280px" (picked)="onPicked($event)" />
+      }
+      <div class="platform__coords">
+        <div class="field">
+          <label for="gym-latitud">Latitud</label>
+          <input id="gym-latitud" formControlName="latitud" inputmode="decimal" placeholder="4.686500" (change)="syncLocationFromForm()" />
+        </div>
+        <div class="field">
+          <label for="gym-longitud">Longitud</label>
+          <input id="gym-longitud" formControlName="longitud" inputmode="decimal" placeholder="-74.054700" (change)="syncLocationFromForm()" />
+        </div>
+        <button class="button button--secondary" type="button" (click)="useMyLocation()" [disabled]="locating()">
+          <app-icon name="target" [size]="16" />
+          {{ locating() ? 'Buscando...' : 'Usar mi ubicación' }}
+        </button>
+        @if (location()) {
+          <button class="button button--ghost" type="button" (click)="clearLocation()">Quitar</button>
+        }
+      </div>
+      @if (gymForm.controls.latitud.invalid || gymForm.controls.longitud.invalid) {
+        <p class="field-error">Usa grados decimales con hasta 6 decimales, por ejemplo 4.686500.</p>
+      }
+
+      @if (gymModal() === 'crear') {
+        <h4 class="platform__form-title">Primer administrador</h4>
+        <ng-container [formGroup]="adminForm">
+          <div class="form-grid">
+            <div class="field">
+              <label for="admin-nombre">Nombre completo</label>
+              <input id="admin-nombre" formControlName="nombre" autocomplete="off" />
+              @if (adminForm.controls.nombre.touched && adminForm.controls.nombre.invalid) {
+                <p class="field-error">Escribe el nombre.</p>
+              }
+            </div>
+            <div class="field">
+              <label for="admin-correo">Correo</label>
+              <input id="admin-correo" type="email" formControlName="correo" autocomplete="off" />
+              @if (adminForm.controls.correo.touched && adminForm.controls.correo.invalid) {
+                <p class="field-error">Escribe un correo válido.</p>
+              }
+            </div>
+            <div class="field">
+              <label for="admin-username">Nombre de usuario <span class="field-optional">(opcional)</span></label>
+              <input id="admin-username" formControlName="username" autocomplete="off" autocapitalize="none" />
+            </div>
+            <div class="field">
+              <label for="admin-telefono">Teléfono <span class="field-optional">(opcional)</span></label>
+              <input id="admin-telefono" type="tel" formControlName="telefono" autocomplete="off" />
+            </div>
+            <div class="field">
+              <label for="admin-contrasena">Contraseña</label>
+              <input id="admin-contrasena" type="password" formControlName="contrasena" autocomplete="new-password" />
+              @if (adminForm.controls.contrasena.touched && adminForm.controls.contrasena.invalid) {
+                <p class="field-error">Usa al menos 8 caracteres.</p>
+              }
+            </div>
+            <div class="field">
+              <label for="admin-confirmar">Confirma la contraseña</label>
+              <input id="admin-confirmar" type="password" formControlName="confirmar" autocomplete="new-password" />
+              @if (adminForm.controls.confirmar.touched && adminForm.hasError('passwordsMismatch')) {
+                <p class="field-error">Las contraseñas no coinciden.</p>
+              }
+            </div>
+          </div>
+        </ng-container>
+      }
+
+      <div class="form-actions">
+        <button class="button button--secondary" type="button" (click)="closeGymModal()" [disabled]="saving()">
+          Cancelar
+        </button>
+        <button class="button button--primary" type="submit" [disabled]="saving()">
+          {{ saving() ? 'Guardando...' : gymModal() === 'crear' ? 'Crear gimnasio' : 'Guardar cambios' }}
+        </button>
+      </div>
+    </form>
+  </app-modal>
+
+  <app-modal
+    [open]="created() !== null"
+    title="Gimnasio creado"
+    [subtitle]="created()?.nombre ?? ''"
+    size="narrow"
+    (closed)="created.set(null)"
+  >
+    @if (created(); as gym) {
+      <div class="platform__created">
+        <p>Este es el código del gimnasio. Los clientes lo escriben al crear su cuenta:</p>
+        <button class="platform__code platform__code--big" type="button" (click)="copyCode(gym)">
+          {{ displayCode(gym.codigo) }}
+          <app-icon name="clipboard" [size]="18" />
+        </button>
+        @for (admin of gym.administradores; track admin.id) {
+          <p class="hint">
+            {{ admin.nombre }} ya puede entrar con {{ admin.correo }} y la contraseña que escribiste.
+            Le enviamos un correo de bienvenida.
+          </p>
+        }
+      </div>
+      <div class="form-actions">
+        <button class="button button--primary" type="button" (click)="created.set(null)">Listo</button>
+      </div>
+    }
+  </app-modal>
+
+  <app-modal
+    [open]="adminFor() !== null"
+    title="Agregar administrador"
+    [subtitle]="adminFor()?.nombre ?? ''"
+    (closed)="closeAddAdmin()"
+  >
+    @if (formError()) {
+      <div class="notice notice--error" role="alert">
+        <app-icon name="alert" [size]="18" />
+        <span>{{ formError() }}</span>
+      </div>
+    }
+    <form [formGroup]="adminForm" (ngSubmit)="saveAdmin()" novalidate>
+      <div class="form-grid">
+        <div class="field">
+          <label for="nuevo-admin-nombre">Nombre completo</label>
+          <input id="nuevo-admin-nombre" formControlName="nombre" autocomplete="off" />
+        </div>
+        <div class="field">
+          <label for="nuevo-admin-correo">Correo</label>
+          <input id="nuevo-admin-correo" type="email" formControlName="correo" autocomplete="off" />
+        </div>
+        <div class="field">
+          <label for="nuevo-admin-username">Nombre de usuario <span class="field-optional">(opcional)</span></label>
+          <input id="nuevo-admin-username" formControlName="username" autocomplete="off" autocapitalize="none" />
+        </div>
+        <div class="field">
+          <label for="nuevo-admin-telefono">Teléfono <span class="field-optional">(opcional)</span></label>
+          <input id="nuevo-admin-telefono" type="tel" formControlName="telefono" autocomplete="off" />
+        </div>
+        <div class="field">
+          <label for="nuevo-admin-contrasena">Contraseña</label>
+          <input id="nuevo-admin-contrasena" type="password" formControlName="contrasena" autocomplete="new-password" />
+        </div>
+        <div class="field">
+          <label for="nuevo-admin-confirmar">Confirma la contraseña</label>
+          <input id="nuevo-admin-confirmar" type="password" formControlName="confirmar" autocomplete="new-password" />
+        </div>
+      </div>
+      @if (adminForm.touched && adminForm.invalid) {
+        <p class="field-error">Completa nombre, correo y una contraseña de al menos 8 caracteres que coincida.</p>
+      }
+      <div class="form-actions">
+        <button class="button button--secondary" type="button" (click)="closeAddAdmin()" [disabled]="saving()">
+          Cancelar
+        </button>
+        <button class="button button--primary" type="submit" [disabled]="saving()">
+          {{ saving() ? 'Guardando...' : 'Crear administrador' }}
+        </button>
+      </div>
+    </form>
+  </app-modal>
+
+  <app-confirm-dialog />
+</div>

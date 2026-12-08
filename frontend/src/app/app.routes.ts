@@ -1,6 +1,6 @@
 import { Routes } from '@angular/router';
 
-import { authGuard, guestGuard } from './core/auth/auth.guard';
+import { authGuard, guestGuard, platformGuard } from './core/auth/auth.guard';
 import { permissionGuard } from './core/rbac/permission.guard';
 
 export const routes: Routes = [
@@ -8,6 +8,11 @@ export const routes: Routes = [
     path: 'login',
     canActivate: [guestGuard],
     loadComponent: () => import('./features/auth/login.page').then((m) => m.LoginPage),
+  },
+  {
+    path: 'plataforma',
+    canActivate: [platformGuard],
+    loadComponent: () => import('./features/platform/platform.page').then((m) => m.PlatformPage),
   },
   {
     path: '',

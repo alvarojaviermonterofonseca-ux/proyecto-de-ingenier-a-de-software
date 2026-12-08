@@ -96,6 +96,53 @@ export interface CurrentUser extends UserDetail {
   roles_efectivos: Role[];
   permisos_efectivos: string[];
   es_administrador: boolean;
+  /** Superusuario de la plataforma: no tiene gimnasio, rol ni permisos. */
+  es_plataforma?: boolean;
+}
+
+export interface PlatformAdmin {
+  id: number;
+  nombre: string;
+  correo: string;
+  username: string | null;
+  telefono: string | null;
+  is_active: boolean;
+}
+
+export interface PlatformGym {
+  id: number;
+  nombre: string;
+  codigo: string;
+  nit: string | null;
+  ciudad: string | null;
+  direccion: string | null;
+  telefono: string | null;
+  correo: string | null;
+  latitud: string | null;
+  longitud: string | null;
+  is_active: boolean;
+  total_usuarios: number;
+  administradores: PlatformAdmin[];
+  created_at: string;
+}
+
+export interface PlatformGymPayload {
+  nombre: string;
+  nit: string | null;
+  ciudad: string | null;
+  direccion: string | null;
+  telefono: string | null;
+  correo: string | null;
+  latitud: string | null;
+  longitud: string | null;
+}
+
+export interface PlatformAdminPayload {
+  nombre: string;
+  correo: string;
+  username: string | null;
+  telefono: string | null;
+  contrasena: string;
 }
 
 export interface LoginResponse {

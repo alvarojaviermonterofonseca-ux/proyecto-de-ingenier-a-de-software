@@ -23,6 +23,8 @@ export class AuthService {
   readonly restoring = this._restoring.asReadonly();
   readonly authenticated = computed(() => this._user() !== null);
   readonly roleName = computed(() => this._user()?.rol_detalle?.nombre ?? null);
+  /** Superusuario de la plataforma (panel /plataforma). */
+  readonly isPlatform = computed(() => this._user()?.es_plataforma === true);
   /** Cliente personalizado o regular (rol principal). */
   readonly isClient = computed(() => isClientRole(this.roleName()));
   readonly isAdmin = computed(
