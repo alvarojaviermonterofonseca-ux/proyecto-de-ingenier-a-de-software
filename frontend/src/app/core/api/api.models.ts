@@ -128,9 +128,13 @@ export interface UserPayload {
   perfil?: Record<string, unknown>;
 }
 
+export type ClientType = 'personalizado' | 'regular';
+
 export interface ClientProfile {
   usuario: number;
   usuario_detalle: UserSummary;
+  /** Personalizado (membresía + entrenador) o regular (solo la membresía del mes). */
+  tipo: ClientType;
   tipo_documento: string | null;
   numero_documento: string | null;
   fecha_nacimiento: string | null;
@@ -145,6 +149,7 @@ export interface ClientProfile {
 export interface OperationalClientProfile {
   usuario: number;
   usuario_detalle: UserSummary;
+  tipo: ClientType;
   tipo_documento: string | null;
   numero_documento: string | null;
   is_active: boolean;
@@ -305,13 +310,14 @@ export interface TrainingPlan {
     nombre: string;
     correo: string;
   };
-  entrenador: number;
+  /** Vacío en los planes de clientes regulares (no tienen entrenador). */
+  entrenador: number | null;
   entrenador_detalle: {
     usuario: number;
     nombre: string;
     correo: string;
     especialidad: string | null;
-  };
+  } | null;
   nombre: string;
   objetivo: string;
   fecha_inicio: string;
@@ -320,6 +326,8 @@ export interface TrainingPlan {
   observaciones: string | null;
   /** Rutina por día: título y músculos que se entrenan. */
   rutina: Partial<Record<WeekDay, TrainingDay>>;
+  /** Copia del plan general que reciben todos los clientes regulares. */
+  plan_general: boolean;
   is_active: boolean;
   created_at: string;
   updated_at: string;

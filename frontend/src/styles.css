@@ -1799,3 +1799,15 @@ html[data-theme='dark'] .notice--info { border-left-color: var(--gc-info); }
 .field.has-error textarea { border-color: var(--gc-danger); box-shadow: 0 0 0 3px color-mix(in srgb, var(--gc-danger) 14%, transparent); }
 .field.has-error label { color: var(--gc-danger); }
 .field-hint { margin: 0; font-size: 0.72rem; color: var(--gc-muted); line-height: 1.4; }
+
+/* Elección entre opciones grandes (tipo de cliente, destino de un plan). */
+.choice-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: var(--gc-spacing-3); }
+.choice-card { position: relative; display: grid; gap: 0.25rem; padding: var(--gc-spacing-3) var(--gc-spacing-4); border: 1.5px solid var(--gc-border); border-radius: var(--gc-radius-lg); background: var(--gc-surface); cursor: pointer; transition: border-color var(--gc-transition-fast), background var(--gc-transition-fast); }
+.choice-card:hover { border-color: var(--gc-border-strong); }
+.choice-card:has(input:checked) { border-color: var(--gc-primary); background: var(--gc-primary-soft); }
+.choice-card:has(input:focus-visible) { outline: 2px solid var(--gc-primary); outline-offset: 2px; }
+.choice-card input { position: absolute; opacity: 0; pointer-events: none; }
+.choice-card strong { font-size: 0.9375rem; color: var(--gc-ink); }
+.choice-card span { font-size: 0.8125rem; line-height: 1.45; color: var(--gc-muted); }
+fieldset.field { border: 0; padding: 0; margin: 0; min-width: 0; }
+.field-label { padding: 0; margin-bottom: var(--gc-spacing-1); font-size: 0.75rem; font-weight: 600; color: var(--gc-ink-soft); }

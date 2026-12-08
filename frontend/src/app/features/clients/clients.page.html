@@ -25,6 +25,11 @@
         <option value="TI">Tarjeta de identidad</option>
         <option value="PA">Pasaporte</option>
       </select>
+      <select [formControl]="typeFilter" aria-label="Filtrar por tipo de cliente">
+        <option value="">Todos los tipos</option>
+        <option value="personalizado">Personalizados</option>
+        <option value="regular">Solo membresía</option>
+      </select>
       <select [formControl]="activeFilter" aria-label="Filtrar por estado">
         <option value="">Todos</option>
         <option value="true">Activos</option>
@@ -57,6 +62,7 @@
           <thead>
             <tr>
               <th>Cliente</th>
+              <th>Tipo</th>
               <th>Documento</th>
               <th>Objetivo</th>
               <th>Medidas</th>
@@ -76,6 +82,11 @@
                       <span>{{ client.usuario_detalle.correo }}</span>
                     </div>
                   </div>
+                </td>
+                <td>
+                  <span class="tag" [class.tag--info]="client.tipo === 'personalizado'" [class.tag--muted]="client.tipo === 'regular'">
+                    {{ clientTypeLabel(client.tipo) }}
+                  </span>
                 </td>
                 <td>
                   @if (client.numero_documento) {
@@ -155,24 +166,46 @@
         <p class="form-section__hint">Para cambiar nombre, correo o contraseña usa el módulo de Usuarios.</p>
       }
       <div class="form-grid">
-        @if (!editing()) {
-          <div class="field field--full" [class.has-error]="fieldError('rol')">
-            <label for="client-rol">Rol de la cuenta</label>
+        @if (!editing() || form.controls.rol.enabled) {
+          <fieldset class="field field--full" [class.has-error]="fieldError('rol')">
+            <legend class="field-label">Tipo de cliente</legend>
             @if (fieldError('rol'); as mensaje) {
               <p class="field-error" id="client-rol-error" role="alert">{{ mensaje }}</p>
             }
-            <select id="client-rol" formControlName="rol" [attr.aria-invalid]="!!fieldError('rol')">
-              @for (role of roles(); track role.id) {
-                <option [ngValue]="role.id">{{ roleLabel(role.nombre) }}</option>
+            <div class="choice-grid">
+              @if (clientTypeRoles().personalizado; as role) {
+                <label class="choice-card">
+                  <input type="radio" formControlName="rol" [value]="role.id" />
+                  <strong>Personalizado</strong>
+                  <span>Membresía + entrenador personalizado. Incluye plan de alimentación, registro de comidas y terapia.</span>
+                </label>
               }
-            </select>
-            <p class="field-hint">
-              Solo un administrador puede elegir el rol.
+              @if (clientTypeRoles().regular; as role) {
+                <label class="choice-card">
+                  <input type="radio" formControlName="rol" [value]="role.id" />
+                  <strong>Solo membresía del mes</strong>
+                  <span>Recibe el plan general del gimnasio, ve los ejercicios y registra su asistencia.</span>
+                </label>
+              }
+            </div>
+            @if (editing()) {
+              <p class="field-hint">Al cambiar el tipo se conservan su perfil, planes y asistencia; solo cambia lo que puede ver.</p>
+            }
+          </fieldset>
+          @if (!editing() && otherRoles().length) {
+            <div class="field field--full">
+              <label for="client-rol">¿Es una cuenta de personal? Elige su rol</label>
+              <select id="client-rol" formControlName="rol" [attr.aria-invalid]="!!fieldError('rol')">
+                <option [ngValue]="0">— Es un cliente —</option>
+                @for (role of otherRoles(); track role.id) {
+                  <option [ngValue]="role.id">{{ roleLabel(role.nombre) }}</option>
+                }
+              </select>
               @if (!esCliente()) {
-                Los datos de perfil de cliente no aplican a este rol y se completan en su módulo.
+                <p class="field-hint">Los datos de perfil de cliente no aplican a este rol y se completan en su módulo.</p>
               }
-            </p>
-          </div>
+            </div>
+          }
         }
         <div class="field" [class.has-error]="fieldError('nombre')">
           <label for="client-nombre">Nombre completo</label>

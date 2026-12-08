@@ -89,8 +89,17 @@ export const ROLE_LABELS: Record<string, string> = {
   recepcionista: 'Recepcionista',
   entrenador: 'Entrenador',
   terapeuta: 'Terapeuta',
-  cliente: 'Cliente',
+  cliente_personalizado: 'Cliente personalizado',
+  cliente_regular: 'Cliente regular',
 };
+
+/** Roles cuyo perfil es de cliente: personalizado (membresía + entrenador) y regular (solo el mes). */
+export const CLIENT_ROLES = ['cliente_personalizado', 'cliente_regular'] as const;
+export type ClientRole = (typeof CLIENT_ROLES)[number];
+
+export function isClientRole(role: string | null | undefined): boolean {
+  return !!role && (CLIENT_ROLES as readonly string[]).includes(role);
+}
 
 export function permissionCode(resource: Resource, action: Action): PermissionCode {
   return `${resource}:${action}`;

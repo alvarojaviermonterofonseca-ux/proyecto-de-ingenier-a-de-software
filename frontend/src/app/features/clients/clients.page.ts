@@ -6,7 +6,7 @@ import { debounceTime, distinctUntilChanged } from 'rxjs';
 
 import { ApiClient } from '../../core/api/api-client.service';
 import { ApiError } from '../../core/api/api-error';
-import type { ClientProfile, PaginatedResponse, Role } from '../../core/api/api.models';
+import type { ClientProfile, ClientType, PaginatedResponse, Role } from '../../core/api/api.models';
 import { AuthService } from '../../core/auth/auth.service';
 import {
   contrasenaNoNumerica,
@@ -15,7 +15,7 @@ import {
   mensajeValidacion,
   telefonoValido,
 } from '../../core/forms/field-errors';
-import { roleLabel } from '../../core/rbac/permissions';
+import { isClientRole, roleLabel } from '../../core/rbac/permissions';
 import { ConfirmService } from '../../core/ui/confirm.service';
 import { ToastService } from '../../core/ui/toast.service';
 import { dateInput, formatDate, humanize } from '../../core/utils/format';
@@ -71,6 +71,7 @@ export class ClientsPage implements OnInit {
   protected readonly search = this.formBuilder.nonNullable.control('');
   protected readonly activeFilter = this.formBuilder.nonNullable.control('');
   protected readonly documentFilter = this.formBuilder.nonNullable.control('');
+  protected readonly typeFilter = this.formBuilder.nonNullable.control<'' | ClientType>('');
 
   protected readonly form = this.formBuilder.nonNullable.group({
     rol: [0],
@@ -91,18 +92,27 @@ export class ClientsPage implements OnInit {
   private readonly rolElegido = signal(0);
   protected readonly esCliente = computed(() => {
     const rol = this.roles().find((item) => item.id === this.rolElegido());
-    return !rol || rol.nombre === 'cliente';
+    return !rol || isClientRole(rol.nombre);
   });
+
+  /** Rol de cada tipo de cliente, para las dos opciones del alta. */
+  protected readonly clientTypeRoles = computed(() => {
+    const roles = this.roles();
+    return {
+      personalizado: roles.find((role) => role.nombre === 'cliente_personalizado'),
+      regular: roles.find((role) => role.nombre === 'cliente_regular'),
+    };
+  });
+  /** Otros roles (personal del gimnasio) para cuentas que no son de cliente. */
+  protected readonly otherRoles = computed(() => this.roles().filter((role) => !isClientRole(role.nombre)));
+  protected readonly canChangeType = computed(() => this.auth.hasPermission('usuarios:edit'));
+  /** Tipo con el que se abrió la edición (para saber si cambió). */
+  private originalRol = 0;
 
   ngOnInit(): void {
     this.api.getAll<Role>('roles/', { is_active: true }).subscribe({
       next: (roles) => {
         this.roles.set(roles.filter((rol) => rol.is_active));
-        // Si el formulario se abrió antes de cargar los roles, queda en cliente.
-        const cliente = this.rolCliente();
-        if (cliente && !Number(this.form.controls.rol.value)) {
-          this.form.controls.rol.setValue(cliente.id);
-        }
       },
       error: () => this.roles.set([]),
     });
@@ -129,7 +139,7 @@ export class ClientsPage implements OnInit {
         this.page.set(1);
         this.load();
       });
-    for (const control of [this.activeFilter, this.documentFilter]) {
+    for (const control of [this.activeFilter, this.documentFilter, this.typeFilter]) {
       control.valueChanges.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(() => {
         this.page.set(1);
         this.load();
@@ -149,6 +159,7 @@ export class ClientsPage implements OnInit {
         search: this.search.value.trim(),
         is_active: this.activeFilter.value || null,
         tipo_documento: this.documentFilter.value || null,
+        tipo: this.typeFilter.value || null,
       })
       .subscribe({
         next: (response) => {
@@ -184,15 +195,16 @@ export class ClientsPage implements OnInit {
     return control.touched && control.invalid ? mensajeValidacion(control) : null;
   }
 
-  private rolCliente(): Role | undefined {
-    return this.roles().find((role) => role.nombre === 'cliente');
+  protected clientTypeLabel(type: ClientType): string {
+    return type === 'personalizado' ? 'Personalizado' : 'Solo membresía';
   }
 
   protected openCreate(): void {
     this.editing.set(null);
     this.formError.set(null);
     this.serverErrors.set({});
-    const rolInicial = this.rolCliente()?.id ?? 0;
+    // Sin tipo preseleccionado: el administrador elige personalizado o regular.
+    const rolInicial = 0;
     this.form.reset({
       rol: rolInicial,
       nombre: '',
@@ -225,8 +237,9 @@ export class ClientsPage implements OnInit {
     this.editing.set(client);
     this.formError.set(null);
     this.serverErrors.set({});
+    this.originalRol = client.usuario_detalle.rol;
     this.form.reset({
-      rol: this.rolCliente()?.id ?? 0,
+      rol: client.usuario_detalle.rol,
       nombre: client.usuario_detalle.nombre,
       correo: client.usuario_detalle.correo,
       telefono: client.usuario_detalle.telefono ?? '',
@@ -244,8 +257,10 @@ export class ClientsPage implements OnInit {
     this.form.controls.telefono.disable();
     this.form.controls.contrasena.clearValidators();
     this.form.controls.contrasena.updateValueAndValidity();
-    this.form.controls.rol.disable();
-    this.rolElegido.set(this.rolCliente()?.id ?? 0);
+    // Se puede pasar de regular a personalizado (o al revés) sin perder datos.
+    if (this.canChangeType() && isClientRole(client.usuario_detalle.rol_nombre)) this.form.controls.rol.enable();
+    else this.form.controls.rol.disable();
+    this.rolElegido.set(client.usuario_detalle.rol);
     this.modalOpen.set(true);
   }
 
@@ -283,8 +298,19 @@ export class ClientsPage implements OnInit {
     const editing = this.editing();
 
     if (editing) {
+      const nuevoRol = Number(raw.rol);
+      const cambiaTipo = this.canChangeType() && !!nuevoRol && nuevoRol !== this.originalRol;
       this.api.patch<ClientProfile>(`clientes/${editing.usuario}/`, profile).subscribe({
-        next: () => this.saved(editing),
+        next: () => {
+          if (!cambiaTipo) {
+            this.saved(editing);
+            return;
+          }
+          this.api.patch(`usuarios/${editing.usuario}/`, { rol: nuevoRol }).subscribe({
+            next: () => this.saved(editing),
+            error: (error: unknown) => this.failed(error),
+          });
+        },
         error: (error: unknown) => this.failed(error),
       });
       return;
@@ -293,7 +319,7 @@ export class ClientsPage implements OnInit {
     const rol = this.roles().find((role) => role.id === Number(raw.rol));
     if (!rol) {
       this.saving.set(false);
-      this.serverErrors.set({ rol: 'Elige el rol que tendrá la cuenta.' });
+      this.serverErrors.set({ rol: 'Elige si el cliente es personalizado o solo paga la membresía del mes.' });
       this.formError.set('Revisa los campos marcados: cada uno indica qué hay que corregir.');
       return;
     }
@@ -306,7 +332,7 @@ export class ClientsPage implements OnInit {
       telefono: raw.telefono.trim() || null,
       contrasena: raw.contrasena,
       is_active: true,
-      perfil: rol.nombre === 'cliente' ? profile : {},
+      perfil: isClientRole(rol.nombre) ? profile : {},
     };
     this.api.post('usuarios/', payload).subscribe({
       next: () => this.saved(null),
@@ -343,7 +369,7 @@ export class ClientsPage implements OnInit {
     } else {
       const rol = this.roles().find((item) => item.id === Number(this.form.controls.rol.value));
       this.toast.success(
-        rol && rol.nombre !== 'cliente' ? `Usuario creado con rol ${roleLabel(rol.nombre)}` : 'Cliente creado',
+        rol && !isClientRole(rol.nombre) ? `Usuario creado con rol ${roleLabel(rol.nombre)}` : `${roleLabel(rol?.nombre)} creado`,
       );
     }
     this.load();

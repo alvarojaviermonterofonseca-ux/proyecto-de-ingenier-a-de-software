@@ -65,7 +65,7 @@ export class FoodRecordsPage implements OnInit {
   private stream: MediaStream | null = null;
   private readonly photoObjectUrls = new Map<number, string>();
 
-  protected readonly isClient = computed(() => this.auth.roleName() === 'cliente');
+  protected readonly isClient = computed(() => this.auth.isClient());
   protected readonly canReview = computed(
     () => !this.isClient() && this.auth.hasPermission('registros-comida:edit'),
   );
