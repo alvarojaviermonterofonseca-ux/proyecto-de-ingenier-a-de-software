@@ -14,7 +14,7 @@ from uuid import uuid4
 from django.conf import settings
 from django.core.exceptions import ObjectDoesNotExist, ValidationError
 from django.db import models, transaction
-from django.db.models import Case, F, IntegerField, Q, Value, When
+from django.db.models import Case, Exists, F, IntegerField, OuterRef, Q, Value, When
 from django.db.models.functions import Lower
 from django.utils import timezone
 from PIL import Image, UnidentifiedImageError
@@ -548,7 +548,10 @@ class Recurso(BorradoLogicoSimple, models.Model):
 
 class Rol(BorradoLogicoSimple, models.Model):
     class Nombre(models.TextChoices):
-        CLIENTE = "cliente", "Cliente"
+        # Dos tipos de cliente: el personalizado (membresía + entrenador, con
+        # alimentación y terapia) y el regular (solo membresía del mes).
+        CLIENTE_PERSONALIZADO = "cliente_personalizado", "Cliente personalizado"
+        CLIENTE_REGULAR = "cliente_regular", "Cliente regular"
         ENTRENADOR = "entrenador", "Entrenador"
         TERAPEUTA = "terapeuta", "Terapeuta"
         RECEPCIONISTA = "recepcionista", "Recepcionista"
@@ -924,10 +927,16 @@ class Usuario(ModeloAuditable):
         if not self.pk or nuevo_rol.pk == self.rol_id:
             return False
 
+        # Pasar de cliente regular a personalizado (o al revés) conserva el
+        # mismo perfil y todos sus datos: solo cambian los permisos.
+        mismo_perfil = (
+            PERFILES_POR_ROL.get(self.rol.nombre) is not None
+            and PERFILES_POR_ROL.get(self.rol.nombre) is PERFILES_POR_ROL.get(nuevo_rol.nombre)
+        )
         perfil_anterior = None
-        if self.rol.nombre in PERFILES_POR_ROL:
+        if not mismo_perfil and self.rol.nombre in PERFILES_POR_ROL:
             try:
-                perfil_anterior = getattr(self, self.rol.nombre)
+                perfil_anterior = getattr(self, atributo_perfil(self.rol.nombre))
             except ObjectDoesNotExist:
                 perfil_anterior = None
         if perfil_anterior is not None:
@@ -1030,20 +1039,39 @@ class Sesion(models.Model):
         return token, sesion
 
 
+# Roles cuyo perfil es ``Cliente``. Ambos comparten el mismo perfil y el mismo
+# alcance de datos (el cliente solo se ve a sí mismo); difieren en permisos.
+ROLES_CLIENTE = frozenset({Rol.Nombre.CLIENTE_PERSONALIZADO, Rol.Nombre.CLIENTE_REGULAR})
+
+
+def es_rol_cliente(nombre_rol):
+    return nombre_rol in ROLES_CLIENTE
+
+
 class PerfilBase(ModeloAuditable):
     """Valida la correspondencia rol-perfil que en MySQL controla un trigger."""
 
     rol_requerido = None
+    # Si el perfil admite varios roles (cliente personalizado y regular).
+    roles_requeridos = None
 
     class Meta:
         abstract = True
 
+    @classmethod
+    def roles_admitidos(cls):
+        if cls.roles_requeridos:
+            return frozenset(cls.roles_requeridos)
+        return frozenset({cls.rol_requerido}) if cls.rol_requerido else frozenset()
+
     def clean(self):
         super().clean()
-        if self.usuario_id and self.rol_requerido:
-            if self.usuario.rol.nombre != self.rol_requerido:
+        admitidos = self.roles_admitidos()
+        if self.usuario_id and admitidos:
+            if self.usuario.rol.nombre not in admitidos:
+                nombres = "' o '".join(sorted(admitidos))
                 raise ValidationError(
-                    {"usuario": f"Este perfil requiere un usuario con rol '{self.rol_requerido}'."}
+                    {"usuario": f"Este perfil requiere un usuario con rol '{nombres}'."}
                 )
 
     def propagar_borrado_logico(self):
@@ -1060,7 +1088,8 @@ class Cliente(PerfilBase):
     objetivo = models.CharField(max_length=255, null=True, blank=True)
     peso_kg = models.DecimalField(max_digits=5, decimal_places=2, null=True, blank=True)
     estatura_cm = models.DecimalField(max_digits=5, decimal_places=2, null=True, blank=True)
-    rol_requerido = Rol.Nombre.CLIENTE
+    rol_requerido = Rol.Nombre.CLIENTE_PERSONALIZADO
+    roles_requeridos = ROLES_CLIENTE
 
     class Meta:
         db_table = "cliente"
@@ -1145,6 +1174,33 @@ class Cliente(PerfilBase):
             for registro in getattr(self, relacion).filter(deleted_at__isnull=True):
                 registro.soft_delete()
         super().propagar_borrado_logico()
+
+    @staticmethod
+    def q_con_rol(nombre_rol):
+        """Clientes que tienen ``nombre_rol`` activo, como principal o adicional."""
+        adicional = UsuarioRol.objects.filter(
+            usuario_id=OuterRef("usuario_id"), rol__nombre=nombre_rol, rol__is_active=True, activo=True
+        )
+        return Q(usuario__rol__nombre=nombre_rol, usuario__rol__is_active=True) | Q(Exists(adicional))
+
+    @classmethod
+    def q_personalizados(cls):
+        return cls.q_con_rol(Rol.Nombre.CLIENTE_PERSONALIZADO)
+
+    @classmethod
+    def q_regulares(cls):
+        # Los roles son aditivos: quien también es personalizado recibe lo mejor.
+        return cls.q_con_rol(Rol.Nombre.CLIENTE_REGULAR) & ~cls.q_personalizados()
+
+    @property
+    def es_personalizado(self):
+        if not self.usuario_id:
+            return False
+        return Cliente.objects.filter(self.q_personalizados(), pk=self.pk).exists()
+
+    @property
+    def tipo(self):
+        return "personalizado" if self.es_personalizado else "regular"
 
     def __str__(self):
         return self.usuario.nombre
@@ -1268,12 +1324,21 @@ class Recepcionista(PerfilBase):
 # Perfil que corresponde a cada rol base. Los roles personalizados no tienen
 # perfil propio; al cambiar a uno de ellos solo se conserva la identidad.
 PERFILES_POR_ROL = {
-    Rol.Nombre.CLIENTE: Cliente,
+    Rol.Nombre.CLIENTE_PERSONALIZADO: Cliente,
+    Rol.Nombre.CLIENTE_REGULAR: Cliente,
     Rol.Nombre.ENTRENADOR: Entrenador,
     Rol.Nombre.TERAPEUTA: Terapeuta,
     Rol.Nombre.RECEPCIONISTA: Recepcionista,
     Rol.Nombre.ADMINISTRADOR: Administrador,
 }
+
+
+def atributo_perfil(nombre_rol):
+    """Nombre del atributo del perfil en ``Usuario`` (``cliente``, ``entrenador``...)."""
+    modelo = PERFILES_POR_ROL.get(nombre_rol)
+    if modelo is None:
+        return None
+    return modelo._meta.get_field("usuario").remote_field.related_name
 
 
 class ClienteEntrenador(ModeloAuditable):
@@ -1592,8 +1657,14 @@ class Ejercicio(AsignaGimnasioMixin, ModeloAuditable):
 class PlanEntrenamiento(ModeloAuditable):
     id = models.BigAutoField(primary_key=True)
     cliente = models.ForeignKey(Cliente, on_delete=models.PROTECT, related_name="planes_entrenamiento", db_column="cliente_id")
+    # Vacío en los planes de clientes regulares, que no tienen entrenador.
     entrenador = models.ForeignKey(
-        Entrenador, on_delete=models.PROTECT, related_name="planes_entrenamiento", db_column="entrenador_id"
+        Entrenador,
+        on_delete=models.PROTECT,
+        related_name="planes_entrenamiento",
+        db_column="entrenador_id",
+        null=True,
+        blank=True,
     )
     nombre = models.CharField(max_length=150)
     objetivo = models.CharField(max_length=255)
@@ -1603,6 +1674,9 @@ class PlanEntrenamiento(ModeloAuditable):
     observaciones = models.TextField(null=True, blank=True)
     # Rutina por día: {"lunes": {"titulo": "Empuje", "musculos": ["pecho", ...]}}.
     rutina = models.JSONField(default=dict, blank=True)
+    # Copia del plan general que reciben todos los clientes regulares. Cada
+    # copia es independiente: editarla no cambia la de los demás.
+    plan_general = models.BooleanField(default=False)
     ejercicios = models.ManyToManyField(Ejercicio, through="PlanEntrenamientoEjercicio", related_name="planes_entrenamiento")
 
     class Meta:
@@ -1646,7 +1720,15 @@ class PlanEntrenamiento(ModeloAuditable):
     def clean(self):
         super().clean()
         self._validar_rutina()
-        if self.deleted_at is not None or not self.cliente_id or not self.entrenador_id:
+        if self.deleted_at is not None or not self.cliente_id:
+            return
+        if not self.entrenador_id:
+            # El cliente regular no tiene entrenador: su plan lo arma el
+            # administrador. El personalizado siempre tiene un responsable.
+            if self.cliente.es_personalizado:
+                raise ValidationError(
+                    {"entrenador": "El plan de un cliente personalizado necesita su entrenador asignado."}
+                )
             return
         if not ClienteEntrenador.entrenador_asignado(self.cliente_id, self.entrenador_id):
             raise ValidationError(

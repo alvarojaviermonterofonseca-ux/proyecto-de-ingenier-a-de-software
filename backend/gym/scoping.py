@@ -1,4 +1,4 @@
-from .models import Cliente, ClienteEntrenador, ClienteTerapeuta, Rol, Usuario
+from .models import ROLES_CLIENTE, Cliente, ClienteEntrenador, ClienteTerapeuta, Rol, Usuario
 from .permissions import es_administrador
 from .tenancy import filtrar_por_gimnasio
 
@@ -60,7 +60,7 @@ def clientes_clinicos(user):
         return Cliente.objects.none()
     roles = roles_efectivos_nombres(user)
     permitidos = Cliente.objects.none()
-    if Rol.Nombre.CLIENTE in roles:
+    if roles & ROLES_CLIENTE:
         permitidos |= Cliente.objects.filter(pk=user.pk)
     if Rol.Nombre.ENTRENADOR in roles:
         permitidos |= _clientes_asignados(
@@ -90,7 +90,7 @@ def usuarios_visibles(user):
     if Rol.Nombre.RECEPCIONISTA in roles_efectivos_nombres(user):
         visibles |= Usuario.objects.filter(
             rol__nombre__in=(
-                Rol.Nombre.CLIENTE,
+                *ROLES_CLIENTE,
                 Rol.Nombre.ENTRENADOR,
                 Rol.Nombre.RECEPCIONISTA,
             )
@@ -112,7 +112,7 @@ def filtrar_asignaciones_entrenador(queryset, user):
     visibles = queryset.none()
     if Rol.Nombre.ENTRENADOR in roles:
         visibles |= queryset.filter(entrenador_id=user.pk)
-    if Rol.Nombre.CLIENTE in roles:
+    if roles & ROLES_CLIENTE:
         visibles |= queryset.filter(cliente_id=user.pk)
     return visibles.distinct()
 
@@ -126,7 +126,7 @@ def filtrar_asignaciones_terapeuta(queryset, user):
     visibles = queryset.none()
     if Rol.Nombre.TERAPEUTA in roles:
         visibles |= queryset.filter(terapeuta_id=user.pk)
-    if Rol.Nombre.CLIENTE in roles:
+    if roles & ROLES_CLIENTE:
         visibles |= queryset.filter(cliente_id=user.pk)
     return visibles.distinct()
 
@@ -141,7 +141,7 @@ def filtrar_perfil(queryset, user, nombre_perfil):
         return queryset.filter(pk=user.pk)
     if (
         nombre_perfil == Rol.Nombre.TERAPEUTA
-        and Rol.Nombre.CLIENTE in roles
+        and roles & ROLES_CLIENTE
     ):
         return queryset.filter(
             asignaciones_cliente__cliente_id=user.pk,

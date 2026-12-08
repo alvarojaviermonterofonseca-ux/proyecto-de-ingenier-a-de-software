@@ -107,7 +107,7 @@ class GymApiTests(APITestCase):
 
     def crear_cliente(self):
         self.autenticar()
-        rol = Rol.objects.get(nombre=Rol.Nombre.CLIENTE)
+        rol = Rol.objects.get(nombre=Rol.Nombre.CLIENTE_PERSONALIZADO)
         respuesta = self.client.post(
             "/api/usuarios/",
             {
@@ -130,7 +130,7 @@ class GymApiTests(APITestCase):
         self.autenticar()
         rol = Rol.objects.get(nombre=nombre_rol)
         perfil = {}
-        if nombre_rol == Rol.Nombre.CLIENTE:
+        if nombre_rol == Rol.Nombre.CLIENTE_PERSONALIZADO:
             perfil = {
                 "tipo_documento": "CC",
                 "numero_documento": f"DOC-{correo.split('@')[0].upper()}"[:30],
@@ -173,7 +173,7 @@ class GymApiTests(APITestCase):
         respuesta = self.client.get("/api/resumen/")
 
         self.assertEqual(respuesta.status_code, 200)
-        self.assertEqual(respuesta.data["rol_principal"], Rol.Nombre.CLIENTE)
+        self.assertEqual(respuesta.data["rol_principal"], Rol.Nombre.CLIENTE_PERSONALIZADO)
         self.assertEqual(respuesta.data["metricas"]["clientes_activos"], 1)
         self.assertEqual(respuesta.data["metricas"]["usuarios_activos"], 1)
         self.assertEqual(respuesta.data["actividad_reciente"], [])
@@ -196,7 +196,7 @@ class GymApiTests(APITestCase):
         self.autenticar()
         base = self.client.get("/api/v1/conteos/").data["usuarios"]
 
-        extra = Usuario(rol=Rol.objects.get(nombre=Rol.Nombre.CLIENTE), nombre="Borrado", correo="borrado@example.com")
+        extra = Usuario(rol=Rol.objects.get(nombre=Rol.Nombre.CLIENTE_PERSONALIZADO), nombre="Borrado", correo="borrado@example.com")
         extra.set_password("UnaClaveSegura123")
         extra.full_clean()
         extra.save()
@@ -215,7 +215,7 @@ class GymApiTests(APITestCase):
         self.assertNotIn("auditoria", conteos_cliente)
 
     def test_roles_iniciales_y_rutas_crud_requieren_autenticacion(self):
-        self.assertEqual(Rol.objects.count(), 5)
+        self.assertEqual(Rol.objects.count(), 6)
         self.assertEqual(self.client.get("/api/").status_code, 200)
         self.assertEqual(self.client.get("/api/roles/").status_code, 401)
 
@@ -260,19 +260,23 @@ class GymApiTests(APITestCase):
     def test_comando_sembrar_datos_demo_crea_perfiles_y_relaciones(self):
         call_command("sembrar_datos_demo", cantidad=5, verbosity=0)
 
+        # 5 usuarios entre 6 roles: un cliente personalizado, uno regular,
+        # entrenador, terapeuta y recepcionista.
         self.assertEqual(Usuario.objects.filter(correo__startswith="demo.usuario").count(), 5)
-        self.assertEqual(Cliente.objects.count(), 1)
+        self.assertEqual(Cliente.objects.count(), 2)
         self.assertEqual(Entrenador.objects.count(), 1)
         self.assertEqual(Terapeuta.objects.count(), 1)
         self.assertEqual(Recepcionista.objects.count(), 1)
-        self.assertEqual(Administrador.objects.count(), 1)
+        self.assertEqual(Administrador.objects.count(), 0)
+        # Solo el personalizado tiene entrenador, terapeuta y alimentación.
         self.assertEqual(ClienteEntrenador.objects.count(), 1)
         self.assertEqual(ClienteTerapeuta.objects.count(), 1)
-        self.assertEqual(Asistencia.objects.count(), 1)
+        self.assertEqual(Asistencia.objects.count(), 2)
         self.assertEqual(Entrenamiento.objects.count(), 1)
         self.assertEqual(Ejercicio.objects.count(), 2)
-        self.assertEqual(PlanEntrenamiento.objects.count(), 1)
-        self.assertEqual(PlanEntrenamientoEjercicio.objects.count(), 2)
+        self.assertEqual(PlanEntrenamiento.objects.count(), 2)
+        self.assertEqual(PlanEntrenamiento.objects.filter(plan_general=True, entrenador__isnull=True).count(), 1)
+        self.assertEqual(PlanEntrenamientoEjercicio.objects.count(), 4)
         self.assertEqual(PlanAlimentacion.objects.count(), 1)
         self.assertEqual(Comida.objects.count(), 4)
         self.assertEqual(RegistroComida.objects.count(), 1)
@@ -315,7 +319,7 @@ class GymApiTests(APITestCase):
 
     def test_contrasena_se_valida_con_los_validadores_de_django(self):
         self.autenticar()
-        rol = Rol.objects.get(nombre=Rol.Nombre.CLIENTE)
+        rol = Rol.objects.get(nombre=Rol.Nombre.CLIENTE_PERSONALIZADO)
 
         respuesta = self.client.post(
             "/api/usuarios/",
@@ -335,7 +339,7 @@ class GymApiTests(APITestCase):
 
     def test_perfil_tiene_contrato_explicito_por_rol(self):
         self.autenticar()
-        rol = Rol.objects.get(nombre=Rol.Nombre.CLIENTE)
+        rol = Rol.objects.get(nombre=Rol.Nombre.CLIENTE_PERSONALIZADO)
 
         def alta(correo, perfil):
             return self.client.post(
@@ -385,7 +389,7 @@ class GymApiTests(APITestCase):
         gestor.save()
 
         self.autenticar_como("gestor@example.com", "UnaClaveSegura123")
-        cliente_role = Rol.objects.get(nombre=Rol.Nombre.CLIENTE)
+        cliente_role = Rol.objects.get(nombre=Rol.Nombre.CLIENTE_PERSONALIZADO)
         entrenador_role = Rol.objects.get(nombre=Rol.Nombre.ENTRENADOR)
 
         casos = (
@@ -424,7 +428,7 @@ class GymApiTests(APITestCase):
 
     def test_cliente_no_puede_desactivar_su_propia_cuenta(self):
         cliente = self.crear_usuario_con_rol(
-            Rol.Nombre.CLIENTE, "cliente.estado.propio@example.com"
+            Rol.Nombre.CLIENTE_PERSONALIZADO, "cliente.estado.propio@example.com"
         )
         rol_gestor = Rol.objects.create(gimnasio=gimnasio_principal(), nombre="gestor-estado-propio")
         for codigo in ("usuarios:view", "usuarios:edit"):
@@ -520,7 +524,7 @@ class GymApiTests(APITestCase):
 
     def test_perfil_anidado_valida_los_tipos_del_rol_antes_de_crear(self):
         self.autenticar()
-        rol = Rol.objects.get(nombre=Rol.Nombre.CLIENTE)
+        rol = Rol.objects.get(nombre=Rol.Nombre.CLIENTE_PERSONALIZADO)
 
         respuesta = self.client.post(
             "/api/usuarios/",
@@ -546,10 +550,10 @@ class GymApiTests(APITestCase):
 
     def test_perfil_ignora_reasignacion_de_usuario_y_protege_estado(self):
         cliente_a = self.crear_usuario_con_rol(
-            Rol.Nombre.CLIENTE, "cliente.perfil.a@example.com"
+            Rol.Nombre.CLIENTE_PERSONALIZADO, "cliente.perfil.a@example.com"
         )
         cliente_b = self.crear_usuario_con_rol(
-            Rol.Nombre.CLIENTE, "cliente.perfil.b@example.com"
+            Rol.Nombre.CLIENTE_PERSONALIZADO, "cliente.perfil.b@example.com"
         )
         self.crear_usuario_con_rol(
             Rol.Nombre.RECEPCIONISTA, "recepcion.perfil@example.com"
@@ -591,7 +595,7 @@ class GymApiTests(APITestCase):
     def test_listado_usuarios_precarga_perfiles(self):
         for indice in range(3):
             self.crear_usuario_con_rol(
-                Rol.Nombre.CLIENTE, f"cliente.n1.{indice}@example.com"
+                Rol.Nombre.CLIENTE_PERSONALIZADO, f"cliente.n1.{indice}@example.com"
             )
         self.autenticar()
 
@@ -618,7 +622,7 @@ class GymApiTests(APITestCase):
 
     def test_entrenamiento_requiere_entrenador_asignado_al_cliente(self):
         cliente = self.crear_usuario_con_rol(
-            Rol.Nombre.CLIENTE, "cliente.entrenamiento@example.com"
+            Rol.Nombre.CLIENTE_PERSONALIZADO, "cliente.entrenamiento@example.com"
         )
         entrenador = self.crear_usuario_con_rol(
             Rol.Nombre.ENTRENADOR, "entrenador.entrenamiento@example.com"
@@ -701,14 +705,14 @@ class GymApiTests(APITestCase):
         self.assertEqual(respuesta.data["usuario"]["correo"], "laura@example.com")
         self.assertEqual(
             respuesta.data["usuario"]["rol_detalle"]["nombre"],
-            Rol.Nombre.CLIENTE,
+            Rol.Nombre.CLIENTE_REGULAR,
         )
         self.assertNotIn("contrasena", respuesta.data["usuario"])
         self.assertNotIn("contrasena_hash", respuesta.data["usuario"])
 
         usuario = Usuario.objects.get(correo="laura@example.com")
         self.assertEqual(usuario.nombre, "Laura Pérez")
-        self.assertEqual(usuario.rol.nombre, Rol.Nombre.CLIENTE)
+        self.assertEqual(usuario.rol.nombre, Rol.Nombre.CLIENTE_REGULAR)
         self.assertTrue(usuario.is_active)
         self.assertTrue(usuario.check_password("ClaveSegura123"))
         self.assertTrue(usuario.contrasena_hash.startswith("argon2"))
@@ -743,7 +747,7 @@ class GymApiTests(APITestCase):
 
         self.assertEqual(respuesta.status_code, 201, respuesta.data)
         usuario = Usuario.objects.get(correo="intruso@example.com")
-        self.assertEqual(usuario.rol.nombre, Rol.Nombre.CLIENTE)
+        self.assertEqual(usuario.rol.nombre, Rol.Nombre.CLIENTE_REGULAR)
         self.assertTrue(usuario.is_active)
         self.assertFalse(
             usuario.asignaciones_usuarios.filter(rol=rol_admin).exists()
@@ -835,7 +839,7 @@ class GymApiTests(APITestCase):
         rol_api = self.client.get(f"/api/roles/{admin.pk}/")
         self.assertEqual(rol_api.status_code, 200)
         self.assertIn("usuarios", rol_api.data["recursos"])
-        cliente = Rol.objects.get(nombre=Rol.Nombre.CLIENTE)
+        cliente = Rol.objects.get(nombre=Rol.Nombre.CLIENTE_PERSONALIZADO)
         codigos = set(
             RolPermiso.objects.filter(rol=cliente, gimnasio=principal).values_list(
                 "permiso__codigo", flat=True
@@ -869,7 +873,7 @@ class GymApiTests(APITestCase):
 
     def test_endpoint_reemplaza_permisos_de_un_rol(self):
         self.autenticar()
-        cliente = Rol.objects.get(nombre=Rol.Nombre.CLIENTE)
+        cliente = Rol.objects.get(nombre=Rol.Nombre.CLIENTE_PERSONALIZADO)
 
         respuesta = self.client.put(
             f"/api/roles/{cliente.pk}/permisos/",
@@ -908,7 +912,7 @@ class GymApiTests(APITestCase):
 
         self.autenticar()
         token_admin = self._token_operador
-        rol_cliente = Rol.objects.get(nombre=Rol.Nombre.CLIENTE)
+        rol_cliente = Rol.objects.get(nombre=Rol.Nombre.CLIENTE_PERSONALIZADO)
 
         respuesta = self.client.put(
             f"/api/v1/roles/{rol_cliente.pk}/permisos/",
@@ -1022,7 +1026,7 @@ class GymApiTests(APITestCase):
 
     def test_usuario_puede_recibir_roles_adicionales_y_permisos(self):
         self.autenticar()
-        cliente_role = Rol.objects.get(nombre=Rol.Nombre.CLIENTE)
+        cliente_role = Rol.objects.get(nombre=Rol.Nombre.CLIENTE_PERSONALIZADO)
         entrenador_role = Rol.objects.get(nombre=Rol.Nombre.ENTRENADOR)
         respuesta = self.crear_cliente()
         usuario = Usuario.objects.get(pk=respuesta.data["id"])
@@ -1059,7 +1063,7 @@ class GymApiTests(APITestCase):
         self.autenticar()
         respuesta = self.crear_cliente()
         usuario = Usuario.objects.get(pk=respuesta.data["id"])
-        cliente_role = Rol.objects.get(nombre=Rol.Nombre.CLIENTE)
+        cliente_role = Rol.objects.get(nombre=Rol.Nombre.CLIENTE_PERSONALIZADO)
         entrenador_role = Rol.objects.get(nombre=Rol.Nombre.ENTRENADOR)
 
         cambio = self.client.patch(
@@ -1103,12 +1107,12 @@ class GymApiTests(APITestCase):
         self.assertEqual(cambio.status_code, 400, cambio.data)
         self.assertIn("rol_principal", cambio.data["error"]["detalles"])
         usuario.refresh_from_db()
-        self.assertEqual(usuario.rol.nombre, Rol.Nombre.CLIENTE)
+        self.assertEqual(usuario.rol.nombre, Rol.Nombre.CLIENTE_PERSONALIZADO)
         self.assertTrue(Cliente.objects.filter(pk=usuario.pk).exists())
 
     def test_roles_endpoint_protege_al_ultimo_administrador(self):
         self.autenticar()
-        cliente_role = Rol.objects.get(nombre=Rol.Nombre.CLIENTE)
+        cliente_role = Rol.objects.get(nombre=Rol.Nombre.CLIENTE_PERSONALIZADO)
 
         cambio = self.client.patch(
             f"/api/usuarios/{self.operador.pk}/roles/",
@@ -1124,7 +1128,7 @@ class GymApiTests(APITestCase):
     def test_solo_administrador_puede_cambiar_rol_principal(self):
         self.autenticar()
         usuario = self.crear_usuario_con_rol(
-            Rol.Nombre.CLIENTE, "delegado.roles@example.com"
+            Rol.Nombre.CLIENTE_PERSONALIZADO, "delegado.roles@example.com"
         )
         rol_delegado = self.client.post(
             "/api/roles/",
@@ -1158,12 +1162,12 @@ class GymApiTests(APITestCase):
         self.assertEqual(cambio.status_code, 400, cambio.data)
         self.assertIn("rol_principal", cambio.data["error"]["detalles"])
         usuario_db = Usuario.objects.get(pk=usuario["id"])
-        self.assertEqual(usuario_db.rol.nombre, Rol.Nombre.CLIENTE)
+        self.assertEqual(usuario_db.rol.nombre, Rol.Nombre.CLIENTE_PERSONALIZADO)
 
     def test_administrador_adicional_puede_gestionar_roles_y_permisos(self):
         self.autenticar()
         usuario = self.crear_usuario_con_rol(
-            Rol.Nombre.CLIENTE, "admin.adicional@example.com"
+            Rol.Nombre.CLIENTE_PERSONALIZADO, "admin.adicional@example.com"
         )
         rol_admin = Rol.objects.get(nombre=Rol.Nombre.ADMINISTRADOR)
 
@@ -1189,7 +1193,7 @@ class GymApiTests(APITestCase):
         self.assertEqual(self.client.get("/api/roles/").status_code, 200)
         self.assertEqual(self.client.get("/api/permisos/").status_code, 200)
 
-        rol_cliente = Rol.objects.get(nombre=Rol.Nombre.CLIENTE)
+        rol_cliente = Rol.objects.get(nombre=Rol.Nombre.CLIENTE_PERSONALIZADO)
         permisos = self.client.put(
             f"/api/roles/{rol_cliente.pk}/permisos/",
             {"permisos": ["clientes:view", "clientes:export"]},
@@ -1234,7 +1238,7 @@ class GymApiTests(APITestCase):
 
         cambiar_rol = self.client.patch(
             f"/api/usuarios/{self.operador.pk}/",
-            {"rol": Rol.objects.get(nombre=Rol.Nombre.CLIENTE).pk},
+            {"rol": Rol.objects.get(nombre=Rol.Nombre.CLIENTE_PERSONALIZADO).pk},
             format="json",
         )
         self.assertEqual(cambiar_rol.status_code, 400, cambiar_rol.data)
@@ -1255,10 +1259,10 @@ class GymApiTests(APITestCase):
 
     def test_alcance_de_datos_incluye_roles_adicionales(self):
         mixto = self.crear_usuario_con_rol(
-            Rol.Nombre.CLIENTE, "mixto.alcance@example.com"
+            Rol.Nombre.CLIENTE_PERSONALIZADO, "mixto.alcance@example.com"
         )
         cliente_ajeno = self.crear_usuario_con_rol(
-            Rol.Nombre.CLIENTE, "ajeno.alcance@example.com"
+            Rol.Nombre.CLIENTE_PERSONALIZADO, "ajeno.alcance@example.com"
         )
         entrenador = self.crear_usuario_con_rol(
             Rol.Nombre.ENTRENADOR, "entrenador.alcance@example.com"
@@ -1274,7 +1278,7 @@ class GymApiTests(APITestCase):
         )
         self.assertEqual(asignacion.status_code, 200, asignacion.data)
         usuario_mixto = Usuario.objects.get(pk=mixto["id"])
-        self.assertEqual(usuario_mixto.rol.nombre, Rol.Nombre.CLIENTE)
+        self.assertEqual(usuario_mixto.rol.nombre, Rol.Nombre.CLIENTE_PERSONALIZADO)
         self.assertIn("usuarios:view", set(usuario_mixto.permisos_efectivos()))
 
         self.client.credentials()
@@ -1293,7 +1297,7 @@ class GymApiTests(APITestCase):
 
     def test_cliente_puede_marcar_sus_notificaciones_como_leidas(self):
         cliente = self.crear_usuario_con_rol(
-            Rol.Nombre.CLIENTE, "notificado@example.com"
+            Rol.Nombre.CLIENTE_PERSONALIZADO, "notificado@example.com"
         )
         creada = self.client.post(
             "/api/notificaciones/",
@@ -1333,7 +1337,7 @@ class GymApiTests(APITestCase):
         contenido = exportacion.content.decode("utf-8")
         self.assertIn("ana@example.com", contenido)
 
-        rol_cliente = Rol.objects.get(nombre=Rol.Nombre.CLIENTE)
+        rol_cliente = Rol.objects.get(nombre=Rol.Nombre.CLIENTE_PERSONALIZADO)
         self.client.put(
             f"/api/roles/{rol_cliente.pk}/permisos/",
             {"permisos": ["clientes:view"]},
@@ -1345,7 +1349,7 @@ class GymApiTests(APITestCase):
 
     def test_plan_de_entrenamiento_se_organiza_por_dias_y_lo_ve_el_cliente(self):
         cliente = self.crear_usuario_con_rol(
-            Rol.Nombre.CLIENTE, "rutina@example.com"
+            Rol.Nombre.CLIENTE_PERSONALIZADO, "rutina@example.com"
         )
         entrenador = self.crear_usuario_con_rol(
             Rol.Nombre.ENTRENADOR, "entrenador.rutina@example.com"
@@ -1463,7 +1467,7 @@ class GymApiTests(APITestCase):
 
     def test_normaliza_correo_username_y_campos_opcionales(self):
         self.autenticar()
-        rol = Rol.objects.get(nombre=Rol.Nombre.CLIENTE)
+        rol = Rol.objects.get(nombre=Rol.Nombre.CLIENTE_PERSONALIZADO)
 
         respuesta = self.client.post(
             "/api/usuarios/",
@@ -1496,7 +1500,7 @@ class GymApiTests(APITestCase):
 
     def test_correo_y_username_son_unicos_sin_importar_mayusculas(self):
         self.autenticar()
-        rol = Rol.objects.get(nombre=Rol.Nombre.CLIENTE)
+        rol = Rol.objects.get(nombre=Rol.Nombre.CLIENTE_PERSONALIZADO)
         datos = {
             "rol": rol.pk,
             "nombre": "Usuario Único",
@@ -1535,7 +1539,7 @@ class GymApiTests(APITestCase):
 
     def test_campos_opcionales_vacios_no_ocupan_unicos(self):
         self.autenticar()
-        rol = Rol.objects.get(nombre=Rol.Nombre.CLIENTE)
+        rol = Rol.objects.get(nombre=Rol.Nombre.CLIENTE_PERSONALIZADO)
 
         for indice in (1, 2):
             respuesta = self.client.post(
@@ -1562,7 +1566,7 @@ class GymApiTests(APITestCase):
 
     def test_soft_delete_libera_correo_username_y_documento(self):
         self.autenticar()
-        rol = Rol.objects.get(nombre=Rol.Nombre.CLIENTE)
+        rol = Rol.objects.get(nombre=Rol.Nombre.CLIENTE_PERSONALIZADO)
         datos = {
             "rol": rol.pk,
             "nombre": "Cuenta Reutilizable",
@@ -1604,7 +1608,7 @@ class GymApiTests(APITestCase):
 
     def test_cliente_entrenador_impide_activas_y_solapamientos(self):
         cliente = self.crear_usuario_con_rol(
-            Rol.Nombre.CLIENTE, "cliente.asignacion@example.com"
+            Rol.Nombre.CLIENTE_PERSONALIZADO, "cliente.asignacion@example.com"
         )
         entrenador_1 = self.crear_usuario_con_rol(
             Rol.Nombre.ENTRENADOR, "entrenador.uno@example.com"
@@ -1655,7 +1659,7 @@ class GymApiTests(APITestCase):
 
     def test_asignacion_exige_cliente_y_entrenador_activos(self):
         cliente = self.crear_usuario_con_rol(
-            Rol.Nombre.CLIENTE, "cliente.asignacion.inactiva@example.com"
+            Rol.Nombre.CLIENTE_PERSONALIZADO, "cliente.asignacion.inactiva@example.com"
         )
         entrenador = self.crear_usuario_con_rol(
             Rol.Nombre.ENTRENADOR, "entrenador.asignacion.inactivo@example.com"
@@ -1686,7 +1690,7 @@ class GymApiTests(APITestCase):
 
     def test_asistencia_impide_dos_abiertas_para_el_mismo_cliente(self):
         cliente = self.crear_usuario_con_rol(
-            Rol.Nombre.CLIENTE, "cliente.asistencia@example.com"
+            Rol.Nombre.CLIENTE_PERSONALIZADO, "cliente.asistencia@example.com"
         )
         datos = {
             "cliente": cliente["id"],
@@ -1729,7 +1733,7 @@ class GymApiTests(APITestCase):
 
     def test_planes_requieren_entrenador_asignado_al_cliente(self):
         cliente = self.crear_usuario_con_rol(
-            Rol.Nombre.CLIENTE, "cliente.plan@example.com"
+            Rol.Nombre.CLIENTE_PERSONALIZADO, "cliente.plan@example.com"
         )
         entrenador = self.crear_usuario_con_rol(
             Rol.Nombre.ENTRENADOR, "entrenador.plan@example.com"
@@ -1796,10 +1800,10 @@ class GymApiTests(APITestCase):
 
     def test_registro_comida_debe_pertenecer_al_plan_del_cliente(self):
         cliente = self.crear_usuario_con_rol(
-            Rol.Nombre.CLIENTE, "cliente.comida@example.com"
+            Rol.Nombre.CLIENTE_PERSONALIZADO, "cliente.comida@example.com"
         )
         otro_cliente = self.crear_usuario_con_rol(
-            Rol.Nombre.CLIENTE, "cliente.comida.otro@example.com"
+            Rol.Nombre.CLIENTE_PERSONALIZADO, "cliente.comida.otro@example.com"
         )
         entrenador = self.crear_usuario_con_rol(
             Rol.Nombre.ENTRENADOR, "entrenador.comida@example.com"
@@ -2055,10 +2059,10 @@ class GymApiTests(APITestCase):
 
     def test_cliente_terapeuta_permite_filtrar_clientes_por_terapeuta(self):
         cliente = self.crear_usuario_con_rol(
-            Rol.Nombre.CLIENTE, "cliente.terapia@example.com"
+            Rol.Nombre.CLIENTE_PERSONALIZADO, "cliente.terapia@example.com"
         )
         otro_cliente = self.crear_usuario_con_rol(
-            Rol.Nombre.CLIENTE, "cliente.sin.terapia@example.com"
+            Rol.Nombre.CLIENTE_PERSONALIZADO, "cliente.sin.terapia@example.com"
         )
         terapeuta = self.crear_usuario_con_rol(
             Rol.Nombre.TERAPEUTA, "terapeuta.filtro@example.com"
@@ -2127,7 +2131,7 @@ class GymApiTests(APITestCase):
 
     def test_soft_delete_de_perfil_no_ejecuta_full_clean(self):
         call_command("sembrar_datos_demo", por_rol=1, verbosity=0)
-        cliente = Cliente.objects.get()
+        cliente = Cliente.objects.get(usuario__rol__nombre=Rol.Nombre.CLIENTE_PERSONALIZADO)
         cliente_id = cliente.pk
 
         with patch.object(
@@ -2141,7 +2145,7 @@ class GymApiTests(APITestCase):
 
     def test_borrado_cliente_propaga_a_usuario_y_datos_dependientes(self):
         call_command("sembrar_datos_demo", por_rol=1, verbosity=0)
-        cliente = Cliente.objects.get()
+        cliente = Cliente.objects.get(usuario__rol__nombre=Rol.Nombre.CLIENTE_PERSONALIZADO)
         cliente_id = cliente.pk
         asignacion_entrenador = ClienteEntrenador.objects.get(cliente_id=cliente_id)
         asignacion_terapeuta = ClienteTerapeuta.objects.get(cliente_id=cliente_id)
@@ -2293,10 +2297,10 @@ class GymApiTests(APITestCase):
 
     def test_cliente_solo_ve_su_propio_perfil_y_usuario(self):
         cliente_a = self.crear_usuario_con_rol(
-            Rol.Nombre.CLIENTE, "alcance.cliente.a@example.com"
+            Rol.Nombre.CLIENTE_PERSONALIZADO, "alcance.cliente.a@example.com"
         )
         cliente_b = self.crear_usuario_con_rol(
-            Rol.Nombre.CLIENTE, "alcance.cliente.b@example.com"
+            Rol.Nombre.CLIENTE_PERSONALIZADO, "alcance.cliente.b@example.com"
         )
 
         self.autenticar_como("alcance.cliente.a@example.com", "UnaClaveSegura123")
@@ -2320,10 +2324,10 @@ class GymApiTests(APITestCase):
             Rol.Nombre.ENTRENADOR, "alcance.entrenador@example.com"
         )
         cliente_a = self.crear_usuario_con_rol(
-            Rol.Nombre.CLIENTE, "alcance.asignado@example.com"
+            Rol.Nombre.CLIENTE_PERSONALIZADO, "alcance.asignado@example.com"
         )
         self.crear_usuario_con_rol(
-            Rol.Nombre.CLIENTE, "alcance.no.asignado@example.com"
+            Rol.Nombre.CLIENTE_PERSONALIZADO, "alcance.no.asignado@example.com"
         )
         ClienteEntrenador.objects.create(
             cliente_id=cliente_a["id"],
@@ -2369,7 +2373,7 @@ class GymApiTests(APITestCase):
         self.assertEqual(borrado.status_code, 204, borrado.data)
 
         self.crear_usuario_con_rol(
-            Rol.Nombre.CLIENTE, "alcance.restaurar@example.com"
+            Rol.Nombre.CLIENTE_PERSONALIZADO, "alcance.restaurar@example.com"
         )
         self.autenticar_como("alcance.restaurar@example.com", "UnaClaveSegura123")
         denegado = self.client.post(
@@ -2512,7 +2516,7 @@ class FinancieroApiTests(APITestCase):
             Rol.Nombre.ADMINISTRADOR, "Admin Finanzas", "finanzas@example.com"
         )
         usuario_cliente = self._crear_usuario(
-            Rol.Nombre.CLIENTE, "Carla Ruiz", "carla@example.com"
+            Rol.Nombre.CLIENTE_PERSONALIZADO, "Carla Ruiz", "carla@example.com"
         )
         self.cliente = Cliente.objects.create(
             usuario=usuario_cliente, tipo_documento="CC", numero_documento="900100"
@@ -2901,7 +2905,7 @@ class FinancieroApiTests(APITestCase):
         self.assertEqual(respuesta.data["registrado_por"], self.admin.pk)
 
     def test_pago_rechaza_membresia_de_otro_cliente(self):
-        usuario = self._crear_usuario(Rol.Nombre.CLIENTE, "Luis Mora", "luis@example.com")
+        usuario = self._crear_usuario(Rol.Nombre.CLIENTE_PERSONALIZADO, "Luis Mora", "luis@example.com")
         otro_cliente = Cliente.objects.create(usuario=usuario)
         ajena = self._membresia(self.hoy + timedelta(days=20), cliente=otro_cliente)
 
@@ -3220,7 +3224,7 @@ class EscenarioDosGimnasios(APITestCase):
         self.gym_a = gimnasio_principal()
         self.gym_b = Gimnasio.objects.create(nombre="Gimnasio Norte", codigo="norte")
         rol_admin = Rol.objects.get(nombre=Rol.Nombre.ADMINISTRADOR)
-        rol_cliente = Rol.objects.get(nombre=Rol.Nombre.CLIENTE)
+        rol_cliente = Rol.objects.get(nombre=Rol.Nombre.CLIENTE_PERSONALIZADO)
 
         self.admin_a = self._usuario(self.gym_a, rol_admin, "admin.a@example.com")
         self.admin_b = self._usuario(self.gym_b, rol_admin, "admin.b@example.com")
@@ -3441,7 +3445,7 @@ class AislamientoGimnasiosTests(EscenarioDosGimnasios):
         )
 
     def test_la_matriz_de_permisos_es_de_cada_gimnasio(self):
-        rol_cliente = Rol.objects.get(nombre=Rol.Nombre.CLIENTE)
+        rol_cliente = Rol.objects.get(nombre=Rol.Nombre.CLIENTE_PERSONALIZADO)
         antes_b = set(self.cliente_b.usuario.permisos_efectivos())
 
         respuesta = self.client.put(
@@ -3493,7 +3497,7 @@ class AislamientoGimnasiosTests(EscenarioDosGimnasios):
         self._autenticar(self.admin_b)
         respuesta = self.client.put(
             f"/api/v1/usuarios/{self.admin_b.pk}/roles/",
-            {"roles": [], "rol_principal": Rol.objects.get(nombre=Rol.Nombre.CLIENTE).pk},
+            {"roles": [], "rol_principal": Rol.objects.get(nombre=Rol.Nombre.CLIENTE_PERSONALIZADO).pk},
             format="json",
         )
         self.assertEqual(respuesta.status_code, 400, respuesta.data)
@@ -3573,7 +3577,7 @@ class CentroAlertasYConfiguracionTests(APITestCase):
         self.gimnasio = gimnasio_principal()
         self.otro = Gimnasio.objects.create(nombre="Otro Gimnasio", codigo="otro")
         self.admin = self._usuario(Rol.Nombre.ADMINISTRADOR, "admin.alertas@example.com")
-        self.usuario_cliente = self._usuario(Rol.Nombre.CLIENTE, "cliente.alertas@example.com")
+        self.usuario_cliente = self._usuario(Rol.Nombre.CLIENTE_PERSONALIZADO, "cliente.alertas@example.com")
         self.cliente = Cliente.objects.create(usuario=self.usuario_cliente)
         self.metodo = MetodoPago.objects.get(gimnasio=self.gimnasio, nombre="Efectivo")
         self.categoria = CategoriaGasto.objects.get(gimnasio=self.gimnasio, nombre="Arriendo")
@@ -3726,7 +3730,7 @@ class CentroAlertasYConfiguracionTests(APITestCase):
 
     def test_las_alertas_se_generan_solo_para_el_propio_gimnasio(self):
         cliente_otro = Cliente.objects.create(
-            usuario=self._usuario(Rol.Nombre.CLIENTE, "cliente.otro@example.com", gimnasio=self.otro)
+            usuario=self._usuario(Rol.Nombre.CLIENTE_PERSONALIZADO, "cliente.otro@example.com", gimnasio=self.otro)
         )
         Pago.objects.create(
             cliente=cliente_otro, concepto=Pago.Concepto.MATRICULA, valor=Decimal("1"),
@@ -3857,7 +3861,7 @@ class ErroresPorCampoAltaUsuarioTests(EscenarioDosGimnasios):
 
     def _alta(self, **cambios):
         datos = {
-            "rol": Rol.objects.get(nombre="cliente").id,
+            "rol": Rol.objects.get(nombre=Rol.Nombre.CLIENTE_PERSONALIZADO).id,
             "nombre": "Angie Cantillo",
             "correo": "angie.nueva@example.com",
             "telefono": "3015478525",
@@ -4088,7 +4092,10 @@ class PlanesEntrenamientoConMusculosTests(EscenarioDosGimnasios):
         imagen = self.client.get(url)
         self.assertEqual(imagen.status_code, 200)
         imagen.close()  # Libera el archivo para que se pueda borrar el directorio temporal.
-        self.assertEqual(self.client.get(f"/api/v1/ejercicios/{ejercicio.pk}/imagen/").status_code, 403)
+        # El cliente también puede consultar el catálogo de ejercicios.
+        catalogo = self.client.get(f"/api/v1/ejercicios/{ejercicio.pk}/imagen/")
+        self.assertEqual(catalogo.status_code, 200)
+        catalogo.close()
         self.assertEqual(self._plan().status_code, 403)
 
     def _ejercicios(self, *nombres, gimnasio=None):
@@ -4202,6 +4209,188 @@ class PlanesEntrenamientoConMusculosTests(EscenarioDosGimnasios):
         # El administrador del gimnasio sí puede armar el día.
         self._autenticar(self.admin_a)
         self.assertEqual(self.client.put(ruta, cuerpo, format="json").status_code, 200)
+
+
+class TiposDeClienteTests(EscenarioDosGimnasios):
+    """Cliente personalizado vs. regular: permisos, plan general y planes para varios."""
+
+    def setUp(self):
+        super().setUp()
+        self.rol_regular = Rol.objects.get(nombre=Rol.Nombre.CLIENTE_REGULAR)
+        self.rol_personalizado = Rol.objects.get(nombre=Rol.Nombre.CLIENTE_PERSONALIZADO)
+        self.regular_1 = Cliente.objects.create(
+            usuario=self._usuario(self.gym_a, self.rol_regular, "regular.1@example.com")
+        )
+        self.regular_2 = Cliente.objects.create(
+            usuario=self._usuario(self.gym_a, self.rol_regular, "regular.2@example.com")
+        )
+        self.regular_b = Cliente.objects.create(
+            usuario=self._usuario(self.gym_b, self.rol_regular, "regular.b@example.com")
+        )
+        rol_entrenador = Rol.objects.get(nombre=Rol.Nombre.ENTRENADOR)
+        self.entrenador = Entrenador.objects.create(
+            usuario=self._usuario(self.gym_a, rol_entrenador, "coach.tipos@example.com")
+        )
+        ClienteEntrenador.objects.create(
+            cliente=self.cliente_a, entrenador=self.entrenador, fecha_inicio=timezone.localdate()
+        )
+        self.ejercicio = Ejercicio.objects.create(gimnasio=self.gym_a, nombre="Sentadilla")
+
+    def _plan_varios(self, **extra):
+        datos = {
+            "destino": "regulares",
+            "nombre": "Plan general",
+            "objetivo": "Acondicionamiento",
+            "fecha_inicio": timezone.localdate().isoformat(),
+            "dias": {
+                "lunes": {
+                    "titulo": "Pierna",
+                    "musculos": ["cuadriceps"],
+                    "ejercicios": [{"ejercicio": self.ejercicio.pk, "series": 4, "repeticiones": 10}],
+                }
+            },
+            **extra,
+        }
+        return self.client.post(
+            "/api/v1/planes-entrenamiento/crear-para-varios/", datos, format="json"
+        )
+
+    def test_hay_dos_roles_de_cliente_con_permisos_distintos(self):
+        regular = set(self.regular_1.usuario.permisos_efectivos())
+        personalizado = set(self.cliente_a.usuario.permisos_efectivos())
+        for codigo in (
+            "planes-entrenamiento:view",
+            "ejercicios:view",
+            "asistencias:view",
+            "entrenamientos:view",
+        ):
+            self.assertIn(codigo, regular)
+            self.assertIn(codigo, personalizado)
+        for codigo in (
+            "planes-alimentacion:view",
+            "comidas:view",
+            "registros-comida:create",
+            "terapeutas:view",
+        ):
+            self.assertNotIn(codigo, regular)
+            self.assertIn(codigo, personalizado)
+
+    def test_cliente_regular_no_puede_registrar_comidas(self):
+        self._autenticar(self.regular_1.usuario)
+        self.assertEqual(self.client.get("/api/v1/registros-comida/").status_code, 403)
+        self.assertEqual(self.client.get("/api/v1/planes-alimentacion/").status_code, 403)
+        self.assertEqual(self.client.get("/api/v1/ejercicios/").status_code, 200)
+
+    def test_listado_de_clientes_indica_y_filtra_el_tipo(self):
+        tipos = {
+            fila["usuario"]: fila["tipo"]
+            for fila in self.client.get("/api/v1/clientes/", {"page_size": 200}).data["results"]
+        }
+        self.assertEqual(tipos[self.cliente_a.pk], "personalizado")
+        self.assertEqual(tipos[self.regular_1.pk], "regular")
+        regulares = self.client.get("/api/v1/clientes/", {"tipo": "regular", "page_size": 200})
+        self.assertEqual(
+            {fila["usuario"] for fila in regulares.data["results"]},
+            {self.regular_1.pk, self.regular_2.pk},
+        )
+
+    def test_admin_crea_el_plan_general_para_todos_los_regulares(self):
+        respuesta = self._plan_varios()
+        self.assertEqual(respuesta.status_code, 201, respuesta.data)
+        self.assertEqual(respuesta.data["creados"], 2)
+        planes = PlanEntrenamiento.objects.filter(pk__in=respuesta.data["planes"])
+        self.assertEqual({plan.cliente_id for plan in planes}, {self.regular_1.pk, self.regular_2.pk})
+        for plan in planes:
+            self.assertTrue(plan.plan_general)
+            self.assertIsNone(plan.entrenador_id)
+            self.assertEqual(plan.rutina["lunes"]["titulo"], "Pierna")
+            self.assertEqual(plan.ejercicios_planificados.count(), 1)
+
+        # Cada copia se edita por separado.
+        primero, segundo = planes.order_by("pk")
+        editado = self.client.patch(
+            f"/api/v1/planes-entrenamiento/{primero.pk}/", {"nombre": "Solo para uno"}, format="json"
+        )
+        self.assertEqual(editado.status_code, 200, editado.data)
+        segundo.refresh_from_db()
+        self.assertEqual(segundo.nombre, "Plan general")
+
+    def test_solo_el_admin_crea_el_plan_general(self):
+        self._autenticar(self.entrenador.usuario)
+        self.assertEqual(self._plan_varios().status_code, 403)
+
+    def test_plan_para_varios_personalizados_usa_su_entrenador(self):
+        otro = Cliente.objects.create(
+            usuario=self._usuario(self.gym_a, self.rol_personalizado, "pers.2@example.com")
+        )
+        ClienteEntrenador.objects.create(
+            cliente=otro, entrenador=self.entrenador, fecha_inicio=timezone.localdate()
+        )
+        respuesta = self._plan_varios(
+            destino="clientes", clientes=[self.cliente_a.pk, otro.pk, self.regular_1.pk]
+        )
+        self.assertEqual(respuesta.status_code, 201, respuesta.data)
+        planes = {
+            plan.cliente_id: plan
+            for plan in PlanEntrenamiento.objects.filter(pk__in=respuesta.data["planes"])
+        }
+        self.assertEqual(planes[self.cliente_a.pk].entrenador_id, self.entrenador.pk)
+        self.assertEqual(planes[otro.pk].entrenador_id, self.entrenador.pk)
+        self.assertIsNone(planes[self.regular_1.pk].entrenador_id)
+        self.assertFalse(planes[otro.pk].plan_general)
+
+    def test_plan_para_varios_rechaza_personalizado_sin_entrenador_y_clientes_ajenos(self):
+        sin_coach = Cliente.objects.create(
+            usuario=self._usuario(self.gym_a, self.rol_personalizado, "pers.sin@example.com")
+        )
+        antes = PlanEntrenamiento.objects.count()
+        respuesta = self._plan_varios(destino="clientes", clientes=[self.cliente_a.pk, sin_coach.pk])
+        self.assertEqual(respuesta.status_code, 400, respuesta.data)
+        self.assertEqual(PlanEntrenamiento.objects.count(), antes)
+        ajeno = self._plan_varios(destino="clientes", clientes=[self.regular_b.pk])
+        self.assertEqual(ajeno.status_code, 400, ajeno.data)
+
+    def test_plan_de_personalizado_exige_entrenador_y_el_regular_no(self):
+        base = {
+            "nombre": "Individual",
+            "objetivo": "Fuerza",
+            "fecha_inicio": timezone.localdate().isoformat(),
+        }
+        regular = self.client.post(
+            "/api/v1/planes-entrenamiento/", {**base, "cliente": self.regular_1.pk}, format="json"
+        )
+        self.assertEqual(regular.status_code, 201, regular.data)
+        personalizado = self.client.post(
+            "/api/v1/planes-entrenamiento/", {**base, "cliente": self.cliente_a.pk}, format="json"
+        )
+        self.assertEqual(personalizado.status_code, 400, personalizado.data)
+        self.assertIn("entrenador", personalizado.data["error"]["detalles"])
+
+    def test_cambiar_de_regular_a_personalizado_conserva_el_perfil(self):
+        PlanEntrenamiento.objects.create(
+            cliente=self.regular_1, nombre="Mio", objetivo="Base", fecha_inicio=timezone.localdate()
+        )
+        respuesta = self.client.patch(
+            f"/api/v1/usuarios/{self.regular_1.pk}/",
+            {"rol": self.rol_personalizado.pk},
+            format="json",
+        )
+        self.assertEqual(respuesta.status_code, 200, respuesta.data)
+        self.regular_1.refresh_from_db()
+        self.assertEqual(self.regular_1.usuario.rol.nombre, Rol.Nombre.CLIENTE_PERSONALIZADO)
+        self.assertTrue(self.regular_1.es_personalizado)
+        self.assertEqual(self.regular_1.planes_entrenamiento.count(), 1)
+
+    def test_comando_reiniciar_permisos_restaura_la_matriz(self):
+        permiso = Permiso.objects.get(codigo="pagos:view")
+        RolPermiso.objects.create(rol=self.rol_regular, permiso=permiso, gimnasio=self.gym_a)
+        RolRecurso.objects.get_or_create(
+            rol=self.rol_regular, recurso=permiso.recurso_catalogo, gimnasio=self.gym_a
+        )
+        self.assertTrue(self.regular_1.usuario.tiene_permiso("pagos:view"))
+        call_command("reiniciar_permisos", gimnasio="principal", stdout=StringIO())
+        self.assertFalse(self.regular_1.usuario.tiene_permiso("pagos:view"))
+        self.assertTrue(self.regular_1.usuario.tiene_permiso("planes-entrenamiento:view"))
 
 
 class AliasRecursosTests(APITestCase):

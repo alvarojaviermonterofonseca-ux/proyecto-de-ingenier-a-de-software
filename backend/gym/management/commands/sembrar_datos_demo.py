@@ -149,7 +149,9 @@ class Command(BaseCommand):
                     por_rol[nombre_rol].append(usuario)
                     siguiente_indice += 1
 
-            clientes = por_rol[Rol.Nombre.CLIENTE]
+            personalizados = por_rol[Rol.Nombre.CLIENTE_PERSONALIZADO]
+            regulares = por_rol[Rol.Nombre.CLIENTE_REGULAR]
+            clientes = personalizados + regulares
             entrenadores = por_rol[Rol.Nombre.ENTRENADOR]
 
             for usuario in clientes:
@@ -230,7 +232,38 @@ class Command(BaseCommand):
                     usuario__gimnasio=gimnasio, usuario__correo__startswith=self.prefijo_correo
                 ).order_by("pk")
             )
-            for indice, cliente_usuario in enumerate(clientes, start=1):
+            # El cliente regular solo tiene membresía del mes: asistencia y el
+            # plan general, sin entrenador, alimentación ni terapia.
+            for indice, cliente_usuario in enumerate(regulares, start=1):
+                cliente = Cliente.objects.get(pk=cliente_usuario.pk)
+                inicio = ahora - timedelta(days=indice, hours=2)
+                Asistencia.objects.create(
+                    cliente=cliente,
+                    entrada_at=inicio,
+                    salida_at=inicio + timedelta(minutes=60),
+                    metodo_entrada=Asistencia.MetodoEntrada.MANUAL,
+                    identificador_evento=f"demo-asistencia-{cliente.pk}",
+                )
+                plan_general = PlanEntrenamiento.objects.create(
+                    cliente=cliente,
+                    entrenador=None,
+                    plan_general=True,
+                    nombre="Plan general del gimnasio",
+                    objetivo="Acondicionamiento general para todos los clientes regulares.",
+                    fecha_inicio=hoy - timedelta(days=7),
+                    fecha_fin=hoy + timedelta(days=83),
+                    activo=True,
+                )
+                for orden in (1, 2):
+                    PlanEntrenamientoEjercicio.objects.create(
+                        plan=plan_general,
+                        ejercicio=ejercicios[(orden - 1) % len(ejercicios)],
+                        orden=orden,
+                        series=3,
+                        repeticiones=12,
+                    )
+
+            for indice, cliente_usuario in enumerate(personalizados, start=1):
                 cliente = Cliente.objects.get(pk=cliente_usuario.pk)
                 entrenador = entrenadores_demo[(indice - 1) % len(entrenadores_demo)]
                 terapeuta = terapeutas_demo[(indice - 1) % len(terapeutas_demo)]
