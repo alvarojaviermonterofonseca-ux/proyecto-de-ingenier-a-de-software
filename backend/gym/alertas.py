@@ -17,6 +17,7 @@ from django.db import transaction
 from django.db.models import Max, Q, Sum
 from django.utils import timezone
 
+from .vencimientos import enviar_avisos_vencimiento
 from .models import Alerta, Cliente, Gasto, Gimnasio, Membresia, Pago
 
 
@@ -262,3 +263,6 @@ def generar_alertas_de(usuario):
         gimnasios = gimnasios.filter(pk=gimnasio_id)
     for gimnasio in gimnasios:
         generar_alertas(gimnasio)
+        # Por si el comando diario no está programado: los avisos a los
+        # clientes también salen cuando el administrador abre el dashboard.
+        enviar_avisos_vencimiento(gimnasio_id=gimnasio.pk, en_segundo_plano=True)

@@ -408,22 +408,42 @@ class UsuarioRolSerializer(ModeloValidadoSerializer):
         return attrs
 
 
+class FotoVersionField(serializers.Field):
+    """Versión de la foto de perfil (cambia con cada foto); ``None`` sin foto."""
+
+    def __init__(self, **kwargs):
+        kwargs.setdefault("read_only", True)
+        super().__init__(**kwargs)
+
+    def get_attribute(self, instancia):
+        return instancia
+
+    def to_representation(self, valor):
+        usuario = valor if isinstance(valor, Usuario) else getattr(valor, "usuario", None)
+        if usuario is None or not usuario.foto or usuario.foto_actualizada_at is None:
+            return None
+        return int(usuario.foto_actualizada_at.timestamp())
+
+
 class UsuarioResumenSerializer(serializers.ModelSerializer):
     rol_nombre = serializers.CharField(source="rol.nombre", read_only=True)
 
     class Meta:
         model = Usuario
-        fields = ("id", "nombre", "correo", "username", "telefono", "rol", "rol_nombre", "is_active")
+        fields = ("id", "nombre", "correo", "username", "telefono", "rol", "rol_nombre", "is_active", "foto_version")
         read_only_fields = fields
+
+    foto_version = FotoVersionField()
 
 
 class ClienteResumenSerializer(serializers.ModelSerializer):
     nombre = serializers.CharField(source="usuario.nombre", read_only=True)
     correo = serializers.EmailField(source="usuario.correo", read_only=True)
+    foto_version = FotoVersionField()
 
     class Meta:
         model = Cliente
-        fields = ("usuario", "nombre", "correo")
+        fields = ("usuario", "nombre", "correo", "foto_version")
         read_only_fields = fields
 
 
@@ -1017,6 +1037,7 @@ class UsuarioReadSerializer(PerfilResumenMixin, serializers.ModelSerializer):
     perfil_detalle = serializers.SerializerMethodField(read_only=True)
     es_administrador = serializers.SerializerMethodField(read_only=True)
     telefono_verificado = serializers.SerializerMethodField(read_only=True)
+    foto_version = FotoVersionField()
 
     class Meta:
         model = Usuario
@@ -1033,6 +1054,7 @@ class UsuarioReadSerializer(PerfilResumenMixin, serializers.ModelSerializer):
             "correo",
             "telefono",
             "telefono_verificado",
+            "foto_version",
             "is_active",
             "created_at",
             "updated_at",
@@ -1072,6 +1094,7 @@ class UsuarioListSerializer(PerfilResumenMixin, serializers.ModelSerializer):
     rol_nombre = serializers.CharField(source="rol.nombre", read_only=True)
     roles_efectivos = serializers.SerializerMethodField(read_only=True)
     perfil_detalle = serializers.SerializerMethodField(read_only=True)
+    foto_version = FotoVersionField()
 
     class Meta:
         model = Usuario
@@ -1084,6 +1107,7 @@ class UsuarioListSerializer(PerfilResumenMixin, serializers.ModelSerializer):
             "username",
             "correo",
             "telefono",
+            "foto_version",
             "is_active",
             "perfil_detalle",
         )
@@ -1583,6 +1607,7 @@ def datos_de_plataforma(usuario):
         "nombre": usuario.get_full_name() or usuario.get_username(),
         "correo": usuario.email,
         "telefono": None,
+        "foto_version": None,
         "es_administrador": False,
         "es_plataforma": True,
         "rol_detalle": None,

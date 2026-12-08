@@ -22,6 +22,7 @@ from rest_framework.test import APIClient, APITestCase
 from config.env import cargar_env
 
 from .models import (
+    AvisoVencimiento,
     CodigoVerificacion,
     Administrador,
     Alerta,
@@ -4737,6 +4738,187 @@ class PlataformaTests(EscenarioDosGimnasios):
             "/api/v1/login/", {"identificador": "otra@b.test", "contrasena": "OtraClave-2026"}, format="json"
         )
         self.assertEqual(entrada.status_code, 401)
+
+
+class FotoPerfilTests(EscenarioDosGimnasios):
+    """Foto de perfil privada: cada usuario la suya y el administrador la de su gimnasio."""
+
+    def setUp(self):
+        super().setUp()
+        self._carpeta = TemporaryDirectory()
+        self.addCleanup(self._carpeta.cleanup)
+        ajustes = self.settings(PRIVATE_MEDIA_ROOT=self._carpeta.name)
+        ajustes.enable()
+        self.addCleanup(ajustes.disable)
+        self.socio = self.cliente_a.usuario
+
+    @staticmethod
+    def _imagen(formato="JPEG", tamano=(1200, 800), modo="RGB"):
+        buffer = BytesIO()
+        imagen = Image.new(modo, tamano, (200, 40, 90, 255)[: len(modo)])
+        extra = {}
+        if formato == "JPEG":
+            exif = Image.Exif()
+            exif[0x010F] = "Camara secreta"  # Make
+            extra["exif"] = exif.tobytes()
+        imagen.save(buffer, format=formato, **extra)
+        nombre = "foto.jpg" if formato == "JPEG" else "foto.png"
+        return SimpleUploadedFile(nombre, buffer.getvalue(), content_type=f"image/{formato.lower()}")
+
+    def _subir(self, url, archivo):
+        return self.client.put(url, {"foto": archivo}, format="multipart")
+
+    def test_usuario_sube_ve_y_quita_su_foto(self):
+        self._autenticar(self.socio)
+        respuesta = self._subir("/api/v1/me/foto/", self._imagen())
+        self.assertEqual(respuesta.status_code, 200, respuesta.data)
+        version = respuesta.data["foto_version"]
+        self.assertIsInstance(version, int)
+        self.assertEqual(self.client.get("/api/v1/me/").data["foto_version"], version)
+
+        foto = self.client.get(f"/api/v1/fotos-perfil/{self.socio.pk}/")
+        self.assertEqual(foto.status_code, 200)
+        self.assertEqual(foto["Content-Type"], "image/jpeg")
+        with Image.open(BytesIO(b"".join(foto.streaming_content))) as guardada:
+            self.assertEqual(guardada.size, (512, 512))
+            self.assertEqual(guardada.format, "JPEG")
+            self.assertEqual(dict(guardada.getexif()), {})
+        foto.close()
+
+        # Otro usuario del mismo gimnasio la ve; uno de otro gimnasio no.
+        self._autenticar(self.admin_a)
+        respuesta_admin = self.client.get(f"/api/v1/fotos-perfil/{self.socio.pk}/")
+        self.assertEqual(respuesta_admin.status_code, 200)
+        respuesta_admin.close()
+        self._autenticar(self.admin_b)
+        self.assertEqual(self.client.get(f"/api/v1/fotos-perfil/{self.socio.pk}/").status_code, 404)
+
+        self._autenticar(self.socio)
+        self.assertIsNone(self.client.delete("/api/v1/me/foto/").data["foto_version"])
+        self.assertEqual(self.client.get(f"/api/v1/fotos-perfil/{self.socio.pk}/").status_code, 404)
+
+    def test_png_transparente_y_archivo_invalido(self):
+        self._autenticar(self.socio)
+        png = self._subir("/api/v1/me/foto/", self._imagen("PNG", (300, 900), "RGBA"))
+        self.assertEqual(png.status_code, 200, png.data)
+        texto = SimpleUploadedFile("foto.jpg", b"no soy una imagen", content_type="image/jpeg")
+        self.assertEqual(self._subir("/api/v1/me/foto/", texto).status_code, 400)
+
+    def test_administrador_cambia_la_foto_de_su_gimnasio(self):
+        self._autenticar(self.admin_a)
+        url = f"/api/v1/usuarios/{self.socio.pk}/foto/"
+        respuesta = self._subir(url, self._imagen())
+        self.assertEqual(respuesta.status_code, 200, respuesta.data)
+        listado = self.client.get("/api/v1/usuarios/", {"search": "cliente.a"})
+        fila = next(u for u in listado.data["results"] if u["id"] == self.socio.pk)
+        self.assertEqual(fila["foto_version"], respuesta.data["foto_version"])
+        self.assertEqual(
+            self._subir(f"/api/v1/usuarios/{self.cliente_b.usuario.pk}/foto/", self._imagen()).status_code, 404
+        )
+        self.assertIsNone(self.client.delete(url).data["foto_version"])
+
+        self._autenticar(self.socio)
+        self.assertEqual(
+            self._subir(f"/api/v1/usuarios/{self.admin_a.pk}/foto/", self._imagen()).status_code, 403
+        )
+
+
+class AvisosVencimientoTests(EscenarioDosGimnasios):
+    """Avisos al cliente 7, 3 y 1 día antes del vencimiento y el mismo día."""
+
+    def setUp(self):
+        super().setUp()
+        from .mensajeria import WhatsAppMemoria
+
+        WhatsAppMemoria.bandeja.clear()
+        self.bandeja = WhatsAppMemoria.bandeja
+        mail.outbox.clear()
+        self.hoy = timezone.localdate()
+        self.socio = self.cliente_a.usuario
+
+    def _membresia(self, dias, **extra):
+        return Membresia.objects.create(
+            cliente=self.cliente_a, nombre="Mensual", precio=Decimal("80000"),
+            fecha_inicio=self.hoy - timedelta(days=25), fecha_fin=self.hoy + timedelta(days=dias),
+            registrado_por=self.admin_a, **extra,
+        )
+
+    def _avisar(self, dias_despues=0):
+        from .vencimientos import enviar_avisos_vencimiento
+
+        with self.captureOnCommitCallbacks(execute=True):
+            return enviar_avisos_vencimiento(hoy=self.hoy + timedelta(days=dias_despues))
+
+    def test_avisa_en_cada_umbral_una_sola_vez(self):
+        membresia = self._membresia(3)
+        fecha = f"{membresia.fecha_fin:%d/%m/%Y}"
+        self.assertEqual(self._avisar(), 1)
+        self.assertEqual(self._avisar(), 0)
+        self.assertEqual(mail.outbox[0].to, [self.socio.correo])
+        self.assertIn("vence en 3 días", mail.outbox[0].subject)
+        self.assertIn(fecha, mail.outbox[0].body)
+        notificacion = Notificacion.objects.get(usuario=self.socio)
+        self.assertIn(fecha, notificacion.mensaje)
+
+        self.assertEqual(self._avisar(2), 1)  # falta 1 día
+        self.assertIn("mañana", mail.outbox[-1].subject)
+        self.assertEqual(self._avisar(3), 1)  # vence hoy
+        self.assertIn("hoy", mail.outbox[-1].subject)
+        self.assertEqual(self._avisar(4), 0)
+        self.assertEqual(
+            sorted(AvisoVencimiento.objects.values_list("dias_antes", flat=True)), [0, 1, 3]
+        )
+        # Sin teléfono verificado no hay WhatsApp.
+        self.assertEqual(self.bandeja, [])
+
+    def test_si_se_salta_un_dia_usa_los_dias_reales_y_whatsapp_verificado(self):
+        self.socio.telefono = "3001112233"
+        self.socio.save()
+        self.socio.telefono_verificado_at = timezone.now()
+        self.socio.save(update_fields=["telefono_verificado_at"])
+        self._membresia(5)
+        self.assertEqual(self._avisar(), 1)
+        self.assertIn("vence en 5 días", mail.outbox[0].subject)
+        self.assertEqual(len(self.bandeja), 1)
+        self.assertIn("5 días", self.bandeja[0]["mensaje"])
+        self.assertEqual(AvisoVencimiento.objects.get().dias_antes, 7)
+
+    def test_no_avisa_si_renovo_cancelo_o_congelo(self):
+        vieja = self._membresia(2)
+        self._membresia(32)  # renovación
+        otra = Membresia.objects.create(
+            cliente=self.cliente_b, nombre="Congelada", precio=Decimal("1"),
+            fecha_inicio=self.hoy, fecha_fin=self.hoy + timedelta(days=1),
+            estado=Membresia.Estado.CONGELADA, registrado_por=self.admin_b,
+        )
+        self.assertEqual(self._avisar(), 0)
+        vieja.estado = Membresia.Estado.CANCELADA
+        vieja.save()
+        self.assertEqual(self._avisar(), 0)
+        self.assertFalse(AvisoVencimiento.objects.filter(membresia=otra).exists())
+
+    def test_el_cliente_ve_su_membresia_y_recibe_el_aviso_al_abrir_la_app(self):
+        membresia = self._membresia(3)
+        self._autenticar(self.socio)
+        with self.captureOnCommitCallbacks(execute=True):
+            respuesta = self.client.get("/api/v1/me/membresia/")
+        self.assertEqual(respuesta.status_code, 200, respuesta.data)
+        self.assertTrue(respuesta.data["aviso"])
+        self.assertEqual(respuesta.data["nivel"], "por_vencer")
+        self.assertEqual(respuesta.data["membresia"]["dias_restantes"], 3)
+        self.assertIn(f"{membresia.fecha_fin:%d/%m/%Y}", respuesta.data["mensaje"])
+        self.assertEqual(len(mail.outbox), 1)
+        # El cliente no necesita el permiso membresias:view para ver la suya.
+        self.assertEqual(self.client.get("/api/v1/membresias/").status_code, 403)
+
+        self._autenticar(self.admin_a)
+        self.assertIsNone(self.client.get("/api/v1/me/membresia/").data["membresia"])
+
+    def test_dashboard_del_administrador_tambien_avisa(self):
+        self._membresia(1)
+        with self.captureOnCommitCallbacks(execute=True):
+            self.assertEqual(self.client.get("/api/v1/dashboard/").status_code, 200)
+        self.assertEqual([correo.to for correo in mail.outbox], [[self.socio.correo]])
 
 
 class AliasRecursosTests(APITestCase):

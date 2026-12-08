@@ -80,6 +80,11 @@ def ruta_foto_registro(instance, filename):
     )
 
 
+def ruta_foto_perfil(instance, filename):
+    """Nombre opaco; la foto ya llega convertida a JPEG."""
+    return f"perfiles/{timezone.now():%Y/%m}/{uuid4().hex}.jpg"
+
+
 def ruta_imagen_ejercicio(instance, filename):
     """Nombre opaco para la imagen de referencia de un ejercicio."""
     extension = Path(filename).suffix.lower()
@@ -821,6 +826,16 @@ class Usuario(ModeloAuditable):
     telefono_normalizado = models.CharField(max_length=30, null=True, blank=True, unique=True, editable=False)
     # Se marca al confirmar el código enviado por WhatsApp; se borra si cambia el teléfono.
     telefono_verificado_at = models.DateTimeField(null=True, blank=True)
+    # Foto de perfil privada: se recorta a un cuadrado JPEG sin metadatos y
+    # solo se entrega por la API a usuarios autenticados del mismo gimnasio.
+    foto = models.ImageField(
+        upload_to=ruta_foto_perfil,
+        storage=AlmacenamientoFotosPrivadas(),
+        max_length=255,
+        null=True,
+        blank=True,
+    )
+    foto_actualizada_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         db_table = "usuarios"
@@ -2681,6 +2696,37 @@ class Membresia(AsignaGimnasioMixin, ModeloAuditable):
 
     def __str__(self):
         return f"{self.cliente} - {self.nombre} ({self.get_estado_display()})"
+
+
+class AvisoVencimiento(models.Model):
+    """Aviso de vencimiento ya enviado al cliente (uno por membresía, fecha y umbral).
+
+    Evita repetir el correo, el WhatsApp y la notificación aunque el comando
+    diario o la app revisen los vencimientos varias veces.
+    """
+
+    # Días antes de ``fecha_fin`` en que se avisa; 0 es el día del vencimiento.
+    DIAS_ANTES = (7, 3, 1, 0)
+
+    id = models.BigAutoField(primary_key=True)
+    membresia = models.ForeignKey(
+        "Membresia", on_delete=models.CASCADE, related_name="avisos_vencimiento", db_column="membresia_id"
+    )
+    fecha_fin = models.DateField()
+    dias_antes = models.PositiveSmallIntegerField()
+    canales = models.JSONField(default=list, blank=True)
+    enviado_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "avisos_vencimiento"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["membresia", "fecha_fin", "dias_antes"], name="uq_aviso_vencimiento"
+            )
+        ]
+
+    def __str__(self):
+        return f"Aviso {self.dias_antes} días · membresía {self.membresia_id}"
 
 
 class AlertaQuerySet(models.QuerySet):
