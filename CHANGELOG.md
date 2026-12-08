@@ -29,6 +29,12 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
   para verificar el teléfono desde *Mi perfil*. El correo funciona con Gmail (SMTP + contraseña de
   aplicación); WhatsApp queda listo para conectar un proveedor y, mientras tanto, se imprime en la
   consola del servidor.
+- **Foto de perfil** para todos los usuarios: cada uno la cambia en *Mi perfil* y el administrador
+  puede cambiar o quitar la de cualquier usuario de su gimnasio. Se ve en el menú, las listas y las
+  fichas. Es privada, se recorta a 512×512 y se guarda sin metadatos.
+- **Avisos de vencimiento de la membresía**: 7, 3 y 1 día antes y el día que vence, el cliente
+  recibe una notificación, un correo y un WhatsApp (si verificó el teléfono) con los días que le
+  quedan y la fecha. Al entrar a la app ve un aviso arriba y en *Mi perfil* aparece «Mi membresía».
 
 ### Cambiado
 
@@ -38,6 +44,7 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
 - El plan de entrenamiento de un cliente regular no lleva entrenador (`entrenador` admite vacío).
 - El registro público crea la cuenta como `cliente_regular`.
 - La migración `0026` agrega `latitud`/`longitud` a los gimnasios y la tabla `sesiones_plataforma`.
+- La migración `0027` agrega la foto de perfil a los usuarios y la tabla `avisos_vencimiento`.
 - Cada teléfono pertenece a una sola cuenta (se compara por sus dígitos). La migración `0025` deja
   el teléfono a la cuenta más antigua si había repetidos y vacía el campo normalizado de las demás.
 
