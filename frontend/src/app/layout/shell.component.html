@@ -45,7 +45,7 @@
 
     <div class="sidebar__footer">
       <div class="sidebar__user">
-        <app-avatar [name]="auth.user()?.nombre ?? ''" [size]="38" />
+        <app-avatar [name]="auth.user()?.nombre ?? ''" [userId]="auth.user()?.id" [photo]="auth.user()?.foto_version" [size]="38" />
         <div>
           <strong>{{ auth.user()?.nombre }}</strong>
           <span>{{ role() }}</span>
@@ -87,7 +87,7 @@
 
         <details class="user-menu">
           <summary>
-            <app-avatar [name]="auth.user()?.nombre ?? ''" [size]="34" />
+            <app-avatar [name]="auth.user()?.nombre ?? ''" [userId]="auth.user()?.id" [photo]="auth.user()?.foto_version" [size]="34" />
             <span class="user-menu__identity">
               <strong>{{ auth.user()?.nombre }}</strong>
               <small>{{ role() }}</small>
@@ -113,6 +113,25 @@
     </header>
 
     <main class="main-content" id="main-content">
+      @if (membership.current(); as info) {
+        @if (info.aviso && !membership.dismissed()) {
+          <div
+            class="notice membership-notice"
+            [class.notice--warning]="info.nivel === 'por_vencer'"
+            [class.notice--error]="info.nivel === 'vencida'"
+            role="status"
+          >
+            <app-icon name="calendar" [size]="18" />
+            <span>
+              <strong>{{ info.nivel === 'vencida' ? 'Membresía vencida.' : 'Membresía por vencer.' }}</strong>
+              {{ info.mensaje }} Renuévala en la recepción.
+            </span>
+            <button class="icon-button" type="button" (click)="membership.dismissed.set(true)" aria-label="Cerrar aviso">
+              <app-icon name="close" [size]="16" />
+            </button>
+          </div>
+        }
+      }
       <router-outlet />
     </main>
   </div>

@@ -37,7 +37,7 @@ npm run build      # required before Django can serve /app/
 Verification:
 
 ```powershell
-python backend\manage.py test gym          # 184 tests
+python backend\manage.py test gym          # 192 tests
 python backend\manage.py test gym.tests.GymApiTests.test_roles_iniciales_y_rutas_crud_requieren_autenticacion
 python backend\manage.py check
 python backend\manage.py makemigrations --check --dry-run
@@ -69,6 +69,8 @@ cd frontend; npm run build
 - One-time codes (`CodigoVerificacion`: password recovery, phone verification) store only an HMAC, last 15 min, allow 5 attempts and one send per minute. Outgoing mail/WhatsApp go through `gym/mensajeria.py`; welcome messages are sent with `transaction.on_commit` and failures are logged, never raised. Tests use `WhatsAppMemoria.bandeja` and `mail.outbox` (wrap creates in `captureOnCommitCallbacks(execute=True)`).
 - Errors always use `{"error": {"codigo", "mensaje", "detalles"}}`; unhandled `IntegrityError` becomes 409.
 - Food photos live under `PRIVATE_MEDIA_ROOT`, are never served from `/media/`, and are read through authenticated `GET /api/v1/registros-comida/{id}/foto/` (the SPA fetches a blob).
+- Profile photos (`Usuario.foto`, `gym/fotos_perfil.py`) are private too: `PUT|DELETE /me/foto/` (own), `PUT|DELETE /usuarios/{id}/foto/` (admins only, audited), read via `GET /fotos-perfil/{id}/` (same gym). Uploads are re-encoded to a 512×512 JPEG without EXIF. Serializers expose `foto_version`; the SPA `ProfilePhotoService` caches blobs by user id + version and `<app-avatar>` takes `[userId]`/`[photo]`.
+- Membership expiry notices live in `gym/vencimientos.py`: `AvisoVencimiento` (unique per membership/`fecha_fin`/`dias_antes` in `DIAS_ANTES = (7, 3, 1, 0)`) guarantees each notice is sent once (in-app `Notificacion` + email + WhatsApp only to verified phones). Called by `actualizar_membresias`, `generar_alertas`, `/dashboard/` (background thread) and `GET /me/membresia/`. Dispatch runs on commit; `MENSAJERIA_EN_SEGUNDO_PLANO` is off under `TESTING`.
 - `GET /api/v1/conteos/` instantiates each menu ViewSet and counts `get_queryset()`, so badges always equal the matching list `count`.
 - Resource display names are file-backed, not a DB model: `gym/resource_aliases.py` writes `backend/resource_aliases.json` (the root `resource_aliases.json` is unused); `/api/v1/resource-aliases/` is readable by any authenticated user and PUT is platform-staff-only (an empty `nombre_actual` removes the alias). The SPA reads them from `GET /resource-aliases/` (menu and *Seguridad → Recursos*) and saves with `PUT`; gym admins get the backend's 403.
 

@@ -318,3 +318,6 @@ WHATSAPP_BACKEND = os.getenv(
     "WHATSAPP_BACKEND",
     "gym.mensajeria.WhatsAppMemoria" if os.getenv("TESTING") else "gym.mensajeria.WhatsAppConsola",
 )
+# Los avisos que dispara la app (al abrirla) se envían en un hilo aparte para
+# no demorar la respuesta; en las pruebas se envían en el acto.
+MENSAJERIA_EN_SEGUNDO_PLANO = not os.getenv("TESTING")

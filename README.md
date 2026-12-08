@@ -230,6 +230,35 @@ La auditoría de cambios de identidad y permisos está en `GET /api/v1/auditoria
 - Si una interfaz muestra la imagen con `<img>`, debe descargarla con `fetch` incluyendo el token y usar un `blob:` URL temporal; no incruste directamente la ruta en un atributo público.
 - La migración `0008` reemplaza `foto_url` por `foto` y descarta las URLs externas existentes, que no se pueden convertir en archivos privados de forma segura. `Pillow` es una dependencia obligatoria para validar las imágenes.
 
+### Foto de perfil
+
+Cada usuario puede tener una foto de perfil, privada como las de comidas: se guarda en `PRIVATE_MEDIA_ROOT/perfiles/` y nunca se publica en `/media/`.
+
+- `PUT /api/v1/me/foto/` (multipart, campo `foto`) cambia la foto propia y `DELETE /api/v1/me/foto/` la quita. En la SPA: *Mi perfil → Cambiar foto*.
+- `PUT|DELETE /api/v1/usuarios/{id}/foto/` lo usa el **administrador** para cualquier usuario de su gimnasio (*Usuarios*, al abrir un usuario); queda en auditoría como `cambiar-foto` / `quitar-foto`.
+- `GET /api/v1/fotos-perfil/{id}/` devuelve la imagen a cualquier usuario autenticado del mismo gimnasio (la SPA la descarga como `blob:`). Las respuestas de usuarios y clientes incluyen `foto_version` (`null` sin foto), que cambia con cada foto nueva.
+- Se aceptan JPEG, PNG y WebP de hasta 5 MB. El servidor la endereza según la orientación de la cámara, la recorta al centro a 512×512 y la guarda como JPEG **sin metadatos** (se pierde la ubicación GPS de la foto original).
+
+### Avisos de vencimiento de la membresía
+
+El cliente recibe un aviso **7, 3 y 1 día antes** de que venza su membresía y **el día que vence**, cada uno una sola vez (tabla `avisos_vencimiento`). Cada aviso:
+
+- crea una notificación en la app (*Notificaciones*),
+- envía un correo con los días que quedan y la fecha de vencimiento, y
+- envía un WhatsApp si el cliente tiene el teléfono verificado.
+
+Los avisos se envían cuando corre `python backend\manage.py actualizar_membresias` (o `generar_alertas`) y también cuando se abre la app: al cargar el panel del administrador y al consultar `GET /api/v1/me/membresia/`, que además le devuelve al cliente su membresía actual con `dias_restantes`, `nivel` (`vigente`, `por_vencer` o `vencida`) y el mensaje que la SPA muestra como aviso arriba de la pantalla y en *Mi perfil*. No se avisa por membresías canceladas o congeladas, ni si el cliente ya tiene otra membresía que empieza después.
+
+Para que los avisos salgan aunque nadie abra la app, programe el comando una vez al día. En Windows, con el Programador de tareas (ajuste las rutas):
+
+```powershell
+schtasks /Create /SC DAILY /ST 07:00 /TN "GymControl avisos" /TR "C:\ruta\al\proyecto\.venv\Scripts\python.exe C:\ruta\al\proyecto\backend\manage.py actualizar_membresias"
+utal\proyecto\.venv\Scripts\python.exe C:
+utal\proyectoackend\manage.py actualizar_membresias"
+```
+
+En Linux, una línea de `cron`: `0 7 * * * /ruta/.venv/bin/python /ruta/backend/manage.py actualizar_membresias`.
+
 Al crear un usuario se debe incluir la contraseña temporalmente en `contrasena` (nunca se devuelve) y, si el rol es uno de los cinco base, un objeto `perfil`. Los roles personalizados no requieren perfil. La operación es atómica: no se conservará el usuario si el perfil no cumple sus validaciones. En el alta se pueden enviar roles adicionales en `roles_asignados`; después solo se modifican con `PATCH /api/v1/usuarios/{id}/roles/`. La contraseña se almacena con Argon2id, nunca en texto plano.
 
 ```json

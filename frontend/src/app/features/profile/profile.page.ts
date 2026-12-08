@@ -14,6 +14,8 @@ import type {
 } from '../../core/api/api.models';
 import { AuthService } from '../../core/auth/auth.service';
 import { ConfirmService } from '../../core/ui/confirm.service';
+import { MembershipService } from '../../core/ui/membership.service';
+import { ProfilePhotoService } from '../../core/ui/profile-photo.service';
 import { ToastService } from '../../core/ui/toast.service';
 import { ADMIN_LEVELS, dateInput, formatDate } from '../../core/utils/format';
 import { AvatarComponent } from '../../shared/avatar.component';
@@ -57,6 +59,9 @@ export class ProfilePage implements OnInit {
   private readonly toast = inject(ToastService);
   private readonly router = inject(Router);
   protected readonly auth = inject(AuthService);
+  private readonly photos = inject(ProfilePhotoService);
+  protected readonly membership = inject(MembershipService);
+  protected readonly photoBusy = signal(false);
 
   protected readonly profile = signal<AnyProfile | null>(null);
   protected readonly loadingProfile = signal(false);
@@ -182,6 +187,9 @@ export class ProfilePage implements OnInit {
   ngOnInit(): void {
     this.fillIdentity();
     this.loadProfile();
+    if (this.auth.isClient() && !this.membership.current()) {
+      this.membership.load();
+    }
   }
 
   protected openIdentity(): void {
@@ -244,6 +252,60 @@ export class ProfilePage implements OnInit {
         this.formError.set(error instanceof ApiError ? error.message : 'No se pudieron guardar los datos.');
       },
     });
+  }
+
+  protected onPhotoSelected(event: Event): void {
+    const input = event.target as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = '';
+    const user = this.auth.user();
+    if (!file || !user) return;
+    if (file.size > 5 * 1024 * 1024) {
+      this.toast.error('La foto supera 5 MB.');
+      return;
+    }
+    this.photoBusy.set(true);
+    this.photos
+      .upload('me/foto/', file)
+      .then(() => this.afterPhotoChange(user.id, 'Foto actualizada'))
+      .catch((error: unknown) => this.photoFailed(error));
+  }
+
+  protected async removePhoto(): Promise<void> {
+    const user = this.auth.user();
+    if (!user) return;
+    const ok = await this.confirm.confirm({
+      title: 'Quitar foto',
+      message: 'Tu foto de perfil se eliminará y se mostrarán tus iniciales.',
+      confirmLabel: 'Quitar',
+      tone: 'danger',
+    });
+    if (!ok) return;
+    this.photoBusy.set(true);
+    this.photos
+      .remove('me/foto/')
+      .then(() => this.afterPhotoChange(user.id, 'Foto quitada'))
+      .catch((error: unknown) => this.photoFailed(error));
+  }
+
+  private afterPhotoChange(userId: number, message: string): void {
+    this.photos.forget(userId);
+    this.auth.refresh().subscribe({
+      next: () => {
+        this.photoBusy.set(false);
+        this.toast.success(message);
+      },
+      error: () => this.photoBusy.set(false),
+    });
+  }
+
+  private photoFailed(error: unknown): void {
+    this.photoBusy.set(false);
+    const message =
+      error instanceof ApiError
+        ? Object.values(error.fieldErrors()).filter(Boolean).join(' ') || error.message
+        : 'No se pudo guardar la foto.';
+    this.toast.error(message);
   }
 
   protected sendPhoneCode(): void {

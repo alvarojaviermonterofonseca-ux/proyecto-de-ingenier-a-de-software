@@ -77,7 +77,7 @@
               <tr>
                 <td>
                   <div class="cell-title">
-                    <app-avatar [name]="user.nombre" [size]="38" />
+                    <app-avatar [name]="user.nombre" [userId]="user.id" [photo]="user.foto_version" [size]="38" />
                     <div>
                       <strong>{{ user.nombre }}</strong>
                       <span>{{ user.correo }}</span>
@@ -145,6 +145,35 @@
       <app-icon name="alert" [size]="18" />
       <span>{{ formError() }}</span>
     </div>
+  }
+
+  @if (editing(); as current) {
+    @if (auth.isAdmin()) {
+      <div class="user-photo">
+        <app-avatar [name]="current.nombre" [userId]="current.id" [photo]="current.foto_version" [size]="56" />
+        <div>
+          <strong>Foto de perfil</strong>
+          <div class="user-photo__actions">
+            <label class="button button--secondary button--sm" [class.is-disabled]="photoBusy()">
+              <app-icon name="camera" [size]="14" />
+              {{ current.foto_version ? 'Cambiar foto' : 'Subir foto' }}
+              <input
+                class="sr-only"
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                [disabled]="photoBusy()"
+                (change)="onPhotoSelected(current, $event)"
+              />
+            </label>
+            @if (current.foto_version) {
+              <button class="button button--ghost button--sm" type="button" [disabled]="photoBusy()" (click)="removePhoto(current)">
+                Quitar
+              </button>
+            }
+          </div>
+        </div>
+      </div>
+    }
   }
 
   <form [formGroup]="form" (ngSubmit)="save()" novalidate>

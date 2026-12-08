@@ -67,7 +67,7 @@
                   [class.is-selected]="plan.id === selectedId()"
                   (click)="choosePlan(plan)"
                 >
-                  <app-avatar [name]="plan.cliente_detalle.nombre" [size]="36" />
+                  <app-avatar [name]="plan.cliente_detalle.nombre" [userId]="plan.cliente_detalle.usuario" [photo]="plan.cliente_detalle.foto_version" [size]="36" />
                   <span class="plan-item__text">
                     <strong>{{ isClient() ? plan.nombre : plan.cliente_detalle.nombre }}</strong>
                     <small>

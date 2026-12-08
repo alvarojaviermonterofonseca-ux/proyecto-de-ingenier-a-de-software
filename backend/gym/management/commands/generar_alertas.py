@@ -3,6 +3,7 @@ from django.core.management.base import BaseCommand
 from gym.alertas import generar_alertas
 from gym.management.gimnasios import resolver_gimnasio
 from gym.models import Gimnasio
+from gym.vencimientos import enviar_avisos_vencimiento
 
 
 class Command(BaseCommand):
@@ -23,5 +24,8 @@ class Command(BaseCommand):
         for gimnasio in gimnasios:
             conteo = generar_alertas(gimnasio)
             resumen = ", ".join(f"{clave}: {valor}" for clave, valor in conteo.items())
-            self.stdout.write(f"{gimnasio.nombre} - alertas nuevas ({resumen}).")
+            avisos = enviar_avisos_vencimiento(gimnasio_id=gimnasio.pk)
+            self.stdout.write(
+                f"{gimnasio.nombre} - alertas nuevas ({resumen}); avisos de vencimiento enviados: {avisos}."
+            )
         self.stdout.write(self.style.SUCCESS("Alertas generadas."))

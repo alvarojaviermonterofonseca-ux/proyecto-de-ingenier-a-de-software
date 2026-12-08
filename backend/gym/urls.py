@@ -4,6 +4,8 @@ from django.urls import path
 from rest_framework.permissions import AllowAny
 from rest_framework.routers import DefaultRouter
 
+from .fotos_perfil import FotoDeUsuarioView, FotoPerfilView, MiFotoView
+from .vencimientos import MiMembresiaView
 from .plataforma import (
     AdministradoresGimnasioView,
     GimnasioPlataformaDetalleView,
@@ -128,6 +130,10 @@ urlpatterns = [
     path("me/telefono/verificar/", VerificarTelefonoView.as_view(), name="telefono-verificar"),
     path("logout/", LogoutView.as_view(), name="logout"),
     path("logout/all/", LogoutAllView.as_view(), name="logout-all"),
+    path("me/foto/", MiFotoView.as_view(), name="mi-foto"),
+    path("me/membresia/", MiMembresiaView.as_view(), name="mi-membresia"),
+    path("fotos-perfil/<int:pk>/", FotoPerfilView.as_view(), name="foto-perfil"),
+    path("usuarios/<int:pk>/foto/", FotoDeUsuarioView.as_view(), name="usuario-foto"),
     path("me/", PerfilActualView.as_view(), name="perfil-actual"),
     path("me/password/", CambiarContrasenaView.as_view(), name="cambiar-contrasena"),
     path("me/perfil/", PerfilActualDetalleView.as_view(), name="perfil-actual-detalle"),

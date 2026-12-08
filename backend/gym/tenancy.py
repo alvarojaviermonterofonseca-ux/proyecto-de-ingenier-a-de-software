@@ -44,6 +44,7 @@ RUTA_GIMNASIO = {
     "Pago": "gimnasio",
     "Gasto": "gimnasio",
     "Membresia": "gimnasio",
+    "AvisoVencimiento": "membresia__gimnasio",
     "Alerta": "gimnasio",
     "RolPermiso": "gimnasio",
     "RolRecurso": "gimnasio",

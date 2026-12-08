@@ -232,3 +232,38 @@
   flex: 1 1 10rem;
   max-width: 12rem;
 }
+
+.profile-photo {
+  display: grid;
+  justify-items: center;
+  gap: 0.5rem;
+}
+
+.profile-photo__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.35rem;
+}
+
+.profile-photo__actions label {
+  cursor: pointer;
+}
+
+.profile-photo__actions .is-disabled {
+  opacity: 0.6;
+  pointer-events: none;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+.membership-card dd strong {
+  font-size: 1.05rem;
+}
