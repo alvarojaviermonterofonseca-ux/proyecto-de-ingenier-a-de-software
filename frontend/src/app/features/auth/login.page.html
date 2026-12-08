@@ -83,22 +83,22 @@
 
         <form [formGroup]="form" (ngSubmit)="submit()" novalidate>
           <div class="field">
-            <label for="correo">Correo electrónico</label>
+            <label for="identificador">Correo, usuario o teléfono</label>
             <div class="input-shell">
-              <app-icon name="mail" [size]="18" />
+              <app-icon name="user" [size]="18" />
               <input
-                id="correo"
-                type="email"
-                formControlName="correo"
-                autocomplete="email"
-                placeholder="nombre@correo.com"
-                [attr.aria-invalid]="form.controls.correo.touched && form.controls.correo.invalid"
+                id="identificador"
+                type="text"
+                formControlName="identificador"
+                autocomplete="username"
+                autocapitalize="none"
+                spellcheck="false"
+                placeholder="nombre@correo.com, tu usuario o tu número"
+                [attr.aria-invalid]="form.controls.identificador.touched && form.controls.identificador.invalid"
               />
             </div>
-            @if (form.controls.correo.touched && form.controls.correo.hasError('required')) {
-              <p class="field-error">Ingresa tu correo.</p>
-            } @else if (form.controls.correo.touched && form.controls.correo.hasError('email')) {
-              <p class="field-error">Ingresa un correo válido.</p>
+            @if (form.controls.identificador.touched && form.controls.identificador.hasError('required')) {
+              <p class="field-error">Ingresa tu correo, usuario o teléfono.</p>
             }
           </div>
 
@@ -126,6 +126,9 @@
             @if (form.controls.contrasena.touched && form.controls.contrasena.hasError('required')) {
               <p class="field-error">Ingresa tu contraseña.</p>
             }
+            <p class="login__forgot">
+              <button class="login__link" type="button" (click)="openRecover()">¿Olvidaste tu contraseña?</button>
+            </p>
           </div>
 
           <button class="button button--primary submit" type="submit" [disabled]="loading()">
@@ -147,8 +150,145 @@
           </button>
         </div>
 
+      } @else if (mode() === 'recuperar') {
+        <div class="login__heading">
+          <span class="eyebrow">Recuperar acceso</span>
+          <h2>Restablece tu contraseña</h2>
+          @if (recoverStep() === 1) {
+            <p>Escribe el correo de tu cuenta y te enviaremos un código de 6 dígitos.</p>
+          } @else {
+            <p>Revisa tu correo, escribe el código y elige una contraseña nueva.</p>
+          }
+        </div>
+
+        @if (recoverError()) {
+          <div class="notice notice--error" role="alert">
+            <app-icon name="alert" [size]="18" />
+            <span>{{ recoverError() }}</span>
+          </div>
+        } @else if (recoverStep() === 2 && recoverInfo()) {
+          <div class="notice notice--info" role="status">
+            <app-icon name="mail" [size]="18" />
+            <span>{{ recoverInfo() }}</span>
+          </div>
+        }
+
+        @if (recoverStep() === 1) {
+          <form [formGroup]="recoverForm" (ngSubmit)="requestCode()" novalidate>
+            <div class="field">
+              <label for="recuperar-correo">Correo electrónico</label>
+              <div class="input-shell">
+                <app-icon name="mail" [size]="18" />
+                <input
+                  id="recuperar-correo"
+                  type="email"
+                  formControlName="correo"
+                  autocomplete="email"
+                  placeholder="nombre@correo.com"
+                  [attr.aria-invalid]="recoverForm.controls.correo.touched && recoverForm.controls.correo.invalid"
+                />
+              </div>
+              @if (recoverForm.controls.correo.touched && recoverForm.controls.correo.hasError('required')) {
+                <p class="field-error">Ingresa tu correo.</p>
+              } @else if (recoverForm.controls.correo.touched && recoverForm.controls.correo.hasError('email')) {
+                <p class="field-error">Ingresa un correo válido.</p>
+              }
+            </div>
+
+            <button class="button button--primary submit" type="submit" [disabled]="recovering()">
+              @if (recovering()) {
+                <span class="spinner spinner--small"></span>
+                Enviando...
+              } @else {
+                Enviar código
+                <app-icon name="arrow-right" [size]="18" />
+              }
+            </button>
+          </form>
+        } @else {
+          <form [formGroup]="resetForm" (ngSubmit)="confirmReset()" novalidate>
+            <div class="field">
+              <label for="recuperar-codigo">Código de verificación</label>
+              <div class="input-shell">
+                <app-icon name="lock" [size]="18" />
+                <input
+                  id="recuperar-codigo"
+                  type="text"
+                  inputmode="numeric"
+                  maxlength="6"
+                  formControlName="codigo"
+                  autocomplete="one-time-code"
+                  placeholder="6 dígitos"
+                  [attr.aria-invalid]="resetForm.controls.codigo.touched && resetForm.controls.codigo.invalid"
+                />
+              </div>
+              @if (resetForm.controls.codigo.touched && resetForm.controls.codigo.invalid) {
+                <p class="field-error">Escribe los 6 dígitos del código.</p>
+              }
+            </div>
+
+            <div class="field">
+              <label for="recuperar-contrasena">Nueva contraseña</label>
+              <div class="input-shell">
+                <app-icon name="lock" [size]="18" />
+                <input
+                  id="recuperar-contrasena"
+                  [type]="showPassword() ? 'text' : 'password'"
+                  formControlName="contrasena"
+                  autocomplete="new-password"
+                  placeholder="Al menos 8 caracteres"
+                  [attr.aria-invalid]="resetForm.controls.contrasena.touched && resetForm.controls.contrasena.invalid"
+                />
+                <button
+                  class="password-toggle"
+                  type="button"
+                  (click)="togglePassword()"
+                  [attr.aria-label]="showPassword() ? 'Ocultar contraseña' : 'Mostrar contraseña'"
+                >
+                  <app-icon [name]="showPassword() ? 'eye-off' : 'eye'" [size]="18" />
+                </button>
+              </div>
+              @if (resetForm.controls.contrasena.touched && resetForm.controls.contrasena.invalid) {
+                <p class="field-error">Usa al menos 8 caracteres.</p>
+              }
+            </div>
+
+            <div class="field">
+              <label for="recuperar-confirmar">Confirma la contraseña</label>
+              <div class="input-shell">
+                <app-icon name="lock" [size]="18" />
+                <input
+                  id="recuperar-confirmar"
+                  [type]="showPassword() ? 'text' : 'password'"
+                  formControlName="confirmar"
+                  autocomplete="new-password"
+                  placeholder="Repite la contraseña"
+                />
+              </div>
+              @if (resetForm.controls.confirmar.touched && resetForm.hasError('passwordsMismatch')) {
+                <p class="field-error">Las contraseñas no coinciden.</p>
+              }
+            </div>
+
+            <button class="button button--primary submit" type="submit" [disabled]="recovering()">
+              @if (recovering()) {
+                <span class="spinner spinner--small"></span>
+                Guardando...
+              } @else {
+                Cambiar contraseña
+                <app-icon name="arrow-right" [size]="18" />
+              }
+            </button>
+          </form>
+
+          <p class="login__support">
+            ¿No te llegó?
+            <button class="login__link" type="button" (click)="recoverStep.set(1)">Pedir otro código</button>
+          </p>
+        }
+
         <p class="login__support">
-          ¿Olvidaste tu contraseña? Contacta al administrador del gimnasio.
+          <button class="login__link" type="button" (click)="openLogin()">Volver a iniciar sesión</button>
         </p>
       } @else {
         <div class="login__heading">

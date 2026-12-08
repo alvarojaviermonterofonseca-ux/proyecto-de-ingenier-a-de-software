@@ -59,13 +59,59 @@
           </div>
           <div>
             <dt>Teléfono</dt>
-            <dd>{{ user.telefono ?? '—' }}</dd>
+            <dd>
+              {{ user.telefono ?? '—' }}
+              @if (user.telefono) {
+                @if (user.telefono_verificado) {
+                  <span class="tag tag--success">Verificado</span>
+                } @else {
+                  <span class="tag tag--warning">Sin verificar</span>
+                }
+              }
+            </dd>
           </div>
           <div>
             <dt>Rol principal</dt>
             <dd><span class="tag">{{ user.rol_detalle.nombre }}</span></dd>
           </div>
         </dl>
+        @if (user.telefono && !user.telefono_verificado) {
+          <div class="phone-verify">
+            <p class="hint">
+              <app-icon name="phone" [size]="14" />
+              Verifica tu número con un código que te enviamos por WhatsApp.
+            </p>
+            @if (phoneError()) {
+              <p class="field-error" role="alert">{{ phoneError() }}</p>
+            }
+            @if (phoneCodeSent()) {
+              <div class="phone-verify__form">
+                <input
+                  class="input"
+                  type="text"
+                  inputmode="numeric"
+                  maxlength="6"
+                  autocomplete="one-time-code"
+                  placeholder="Código de 6 dígitos"
+                  aria-label="Código de verificación"
+                  [formControl]="phoneCode"
+                  (keydown.enter)="verifyPhone()"
+                />
+                <button class="button button--primary" type="button" [disabled]="phoneBusy()" (click)="verifyPhone()">
+                  Verificar
+                </button>
+                <button class="button button--ghost" type="button" [disabled]="phoneBusy()" (click)="sendPhoneCode()">
+                  Reenviar
+                </button>
+              </div>
+            } @else {
+              <button class="button button--secondary" type="button" [disabled]="phoneBusy()" (click)="sendPhoneCode()">
+                <app-icon name="phone" [size]="16" />
+                Enviar código por WhatsApp
+              </button>
+            }
+          </div>
+        }
         @if (!canEditIdentity()) {
           <p class="hint">
             <app-icon name="lock" [size]="14" />

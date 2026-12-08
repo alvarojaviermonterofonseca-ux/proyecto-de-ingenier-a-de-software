@@ -1,6 +1,6 @@
 import { KeyValuePipe } from '@angular/common';
 import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
-import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
+import { FormBuilder, FormControl, ReactiveFormsModule, Validators } from '@angular/forms';
 import { Router } from '@angular/router';
 
 import { ApiClient } from '../../core/api/api-client.service';
@@ -64,6 +64,15 @@ export class ProfilePage implements OnInit {
   protected readonly passwordOpen = signal(false);
   protected readonly profileOpen = signal(false);
   protected readonly saving = signal(false);
+
+  /** Verificación del teléfono por WhatsApp. */
+  protected readonly phoneCodeSent = signal(false);
+  protected readonly phoneBusy = signal(false);
+  protected readonly phoneError = signal<string | null>(null);
+  protected readonly phoneCode = new FormControl('', {
+    nonNullable: true,
+    validators: [Validators.required, Validators.pattern(/^\d{6}$/)],
+  });
   protected readonly formError = signal<string | null>(null);
   protected readonly adminLevels = ADMIN_LEVELS;
 
@@ -235,6 +244,53 @@ export class ProfilePage implements OnInit {
         this.formError.set(error instanceof ApiError ? error.message : 'No se pudieron guardar los datos.');
       },
     });
+  }
+
+  protected sendPhoneCode(): void {
+    this.phoneError.set(null);
+    this.phoneBusy.set(true);
+    this.auth.sendPhoneCode().subscribe({
+      next: (response) => {
+        this.phoneBusy.set(false);
+        this.phoneError.set(null);
+        this.phoneCodeSent.set(response.enviado);
+        this.toast.success(response.mensaje);
+        if (!response.enviado) this.auth.refresh().subscribe({ error: () => undefined });
+      },
+      error: (error: unknown) => {
+        this.phoneBusy.set(false);
+        // Si aún hay que esperar para reenviar, el último código sigue sirviendo.
+        if (error instanceof ApiError && error.fieldErrors()['codigo']) this.phoneCodeSent.set(true);
+        this.phoneError.set(this.phoneMessage(error, 'No se pudo enviar el código.'));
+      },
+    });
+  }
+
+  protected verifyPhone(): void {
+    this.phoneError.set(null);
+    if (this.phoneCode.invalid) {
+      this.phoneCode.markAsTouched();
+      return;
+    }
+    this.phoneBusy.set(true);
+    this.auth.verifyPhone(this.phoneCode.value.trim()).subscribe({
+      next: () => {
+        this.phoneBusy.set(false);
+        this.phoneCodeSent.set(false);
+        this.phoneCode.reset();
+        this.toast.success('Teléfono verificado');
+      },
+      error: (error: unknown) => {
+        this.phoneBusy.set(false);
+        this.phoneError.set(this.phoneMessage(error, 'No se pudo verificar el código.'));
+      },
+    });
+  }
+
+  private phoneMessage(error: unknown, fallback: string): string {
+    if (!(error instanceof ApiError)) return fallback;
+    const details = Object.values(error.fieldErrors()).filter(Boolean);
+    return details.length ? details.join(' ') : error.message;
   }
 
   protected savePassword(): void {

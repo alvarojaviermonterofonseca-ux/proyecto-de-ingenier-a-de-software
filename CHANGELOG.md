@@ -17,6 +17,13 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
   personalizado para los clientes que se marquen (`POST /api/v1/planes-entrenamiento/crear-para-varios/`).
 - `python backend\manage.py reiniciar_permisos [--gimnasio codigo]` vuelve a la matriz de permisos
   predeterminada (`gym/rbac_defaults.py`).
+- **Iniciar sesión con correo, nombre de usuario o teléfono** (campo «Correo, usuario o teléfono»).
+- **¿Olvidaste tu contraseña?**: se escribe el correo, llega un código de 6 dígitos y con él se
+  elige una contraseña nueva; al cambiarla se cierran todas las sesiones de la cuenta.
+- Correo de bienvenida al crear una cuenta («Tu cuenta en … ha sido creada») y código por WhatsApp
+  para verificar el teléfono desde *Mi perfil*. El correo funciona con Gmail (SMTP + contraseña de
+  aplicación); WhatsApp queda listo para conectar un proveedor y, mientras tanto, se imprime en la
+  consola del servidor.
 
 ### Cambiado
 
@@ -25,6 +32,8 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
   del sistema en todos los gimnasios (los roles personalizados no se tocan).
 - El plan de entrenamiento de un cliente regular no lleva entrenador (`entrenador` admite vacío).
 - El registro público crea la cuenta como `cliente_regular`.
+- Cada teléfono pertenece a una sola cuenta (se compara por sus dígitos). La migración `0025` deja
+  el teléfono a la cuenta más antigua si había repetidos y vacía el campo normalizado de las demás.
 
 - Planes de entrenamiento: el entrenador y el administrador arman cada día agregando **varios
   ejercicios a la vez** desde un selector múltiple. Cada ejercicio tiene sus series y repeticiones

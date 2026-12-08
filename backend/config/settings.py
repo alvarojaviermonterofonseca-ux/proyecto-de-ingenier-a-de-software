@@ -11,6 +11,8 @@ https://docs.djangoproject.com/en/6.1/ref/settings/
 """
 
 import os
+
+import django
 from pathlib import Path
 
 from django.core.exceptions import ImproperlyConfigured
@@ -243,6 +245,7 @@ REST_FRAMEWORK = {
     "DEFAULT_THROTTLE_RATES": {
         "login": os.getenv("LOGIN_THROTTLE_RATE", "10/min"),
         "registro": os.getenv("REGISTRO_THROTTLE_RATE", "20/hour"),
+        "recuperacion": os.getenv("RECUPERACION_THROTTLE_RATE", "10/hour"),
     },
     "EXCEPTION_HANDLER": "config.exceptions.api_exception_handler",
 }
@@ -291,4 +294,27 @@ MAILERS = {
     },
 }
 
+# Django 5.x no lee MAILERS: se le dan las mismas opciones con los nombres
+# clásicos para que el correo funcione igual en ambas versiones.
+if django.VERSION < (6, 0):
+    _correo = MAILERS["default"]
+    EMAIL_BACKEND = _correo["BACKEND"]
+    EMAIL_HOST = _correo["OPTIONS"]["host"]
+    EMAIL_PORT = _correo["OPTIONS"]["port"]
+    EMAIL_HOST_USER = _correo["OPTIONS"]["username"]
+    EMAIL_HOST_PASSWORD = _correo["OPTIONS"]["password"]
+    EMAIL_USE_TLS = _correo["OPTIONS"]["use_tls"]
+    EMAIL_TIMEOUT = 15
+
 DEFAULT_FROM_EMAIL = os.getenv("DEFAULT_FROM_EMAIL", "no-reply@gymcontrol.local")
+
+# Dirección de la app que aparece en los correos (bienvenida, recuperación).
+FRONTEND_URL = os.getenv("FRONTEND_URL", "http://127.0.0.1:8000/app/")
+
+# WhatsApp: conector intercambiable. ``consola`` escribe el mensaje en la
+# terminal (desarrollo); ``desactivado`` no envía nada. Para un proveedor real
+# (Twilio, Meta) se agrega una clase en gym/mensajeria.py y se nombra aquí.
+WHATSAPP_BACKEND = os.getenv(
+    "WHATSAPP_BACKEND",
+    "gym.mensajeria.WhatsAppMemoria" if os.getenv("TESTING") else "gym.mensajeria.WhatsAppConsola",
+)

@@ -26,6 +26,7 @@ RUTA_GIMNASIO = {
     "Administrador": "usuario__gimnasio",
     "UsuarioRol": "usuario__gimnasio",
     "Sesion": "usuario__gimnasio",
+    "CodigoVerificacion": "usuario__gimnasio",
     "Notificacion": "usuario__gimnasio",
     "EventoAuditoria": "actor__gimnasio",
     "ClienteEntrenador": "cliente__usuario__gimnasio",

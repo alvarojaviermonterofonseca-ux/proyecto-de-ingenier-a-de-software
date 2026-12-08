@@ -7,6 +7,7 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
+from django.core import mail
 from django.core.cache import cache
 from django.core.exceptions import ValidationError
 from django.core.files.uploadedfile import SimpleUploadedFile
@@ -21,6 +22,7 @@ from rest_framework.test import APIClient, APITestCase
 from config.env import cargar_env
 
 from .models import (
+    CodigoVerificacion,
     Administrador,
     Alerta,
     Asistencia,
@@ -4391,6 +4393,207 @@ class TiposDeClienteTests(EscenarioDosGimnasios):
         call_command("reiniciar_permisos", gimnasio="principal", stdout=StringIO())
         self.assertFalse(self.regular_1.usuario.tiene_permiso("pagos:view"))
         self.assertTrue(self.regular_1.usuario.tiene_permiso("planes-entrenamiento:view"))
+
+
+class CuentaYAccesoTests(EscenarioDosGimnasios):
+    """Login con usuario/teléfono/correo, recuperar contraseña y verificar teléfono."""
+
+    def setUp(self):
+        super().setUp()
+        from .mensajeria import WhatsAppMemoria
+
+        WhatsAppMemoria.bandeja.clear()
+        self.bandeja = WhatsAppMemoria.bandeja
+        mail.outbox.clear()
+        self.rol_regular = Rol.objects.get(nombre=Rol.Nombre.CLIENTE_REGULAR)
+        self.socio = self._usuario(self.gym_a, self.rol_regular, "socio@example.com")
+        self.socio.username = "socio.fuerte"
+        self.socio.telefono = "+57 300 555 0101"
+        self.socio.save()
+        Cliente.objects.create(usuario=self.socio)
+        self.client.credentials()
+
+    def _login(self, identificador, contrasena=None):
+        return self.client.post(
+            "/api/v1/login/",
+            {"identificador": identificador, "contrasena": contrasena or self.CLAVE},
+            format="json",
+        )
+
+    @staticmethod
+    def _codigo(texto):
+        import re
+
+        return re.search(r"\b(\d{6})\b", texto).group(1)
+
+    def test_login_con_correo_usuario_o_telefono(self):
+        for identificador in (
+            "SOCIO@example.com",
+            "Socio.Fuerte",
+            "+57 300 555 0101",
+            "573005550101",
+            "300 555 0101",
+        ):
+            with self.subTest(identificador=identificador):
+                respuesta = self._login(identificador)
+                self.assertEqual(respuesta.status_code, 200, respuesta.data)
+                self.assertEqual(respuesta.data["usuario"]["id"], self.socio.pk)
+        self.assertEqual(self._login("socio.fuerte", "otra-clave-123").status_code, 401)
+        self.assertEqual(self._login("0000000").status_code, 401)
+        # Los clientes anteriores siguen enviando ``correo``.
+        compat = self.client.post(
+            "/api/v1/login/", {"correo": "socio@example.com", "contrasena": self.CLAVE}, format="json"
+        )
+        self.assertEqual(compat.status_code, 200, compat.data)
+
+    def test_telefono_unico_aunque_cambie_el_formato(self):
+        self._autenticar(self.admin_a)
+        respuesta = self.client.post(
+            "/api/v1/usuarios/",
+            {
+                "rol": self.rol_regular.pk,
+                "nombre": "Repetido",
+                "correo": "repetido@example.com",
+                "contrasena": self.CLAVE,
+                "telefono": "573005550101",
+                "perfil": {},
+            },
+            format="json",
+        )
+        self.assertEqual(respuesta.status_code, 400, respuesta.data)
+        self.assertIn("telefono", str(respuesta.data))
+
+    def test_recuperar_contrasena_con_codigo_por_correo(self):
+        sesion = self._login("socio@example.com").data["token"]
+        pedido = self.client.post("/api/v1/recuperar-contrasena/", {"correo": "socio@example.com"}, format="json")
+        self.assertEqual(pedido.status_code, 200, pedido.data)
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertEqual(mail.outbox[0].to, ["socio@example.com"])
+        codigo = self._codigo(mail.outbox[0].body)
+
+        url = "/api/v1/recuperar-contrasena/confirmar/"
+        malo = self.client.post(
+            url,
+            {"correo": "socio@example.com", "codigo": "000000" if codigo != "000000" else "111111", "contrasena": "NuevaClave-2026"},
+            format="json",
+        )
+        self.assertEqual(malo.status_code, 400, malo.data)
+        bueno = self.client.post(
+            url, {"correo": "socio@example.com", "codigo": codigo, "contrasena": "NuevaClave-2026"}, format="json"
+        )
+        self.assertEqual(bueno.status_code, 200, bueno.data)
+        self.assertEqual(self._login("socio@example.com", "NuevaClave-2026").status_code, 200)
+        self.assertEqual(self._login("socio@example.com").status_code, 401)
+        self.assertFalse(Sesion.objects.filter(token_hash=Sesion.hash_token(sesion)).exists())
+        # El código ya se usó.
+        otra = self.client.post(
+            url, {"correo": "socio@example.com", "codigo": codigo, "contrasena": "OtraClave-2026"}, format="json"
+        )
+        self.assertEqual(otra.status_code, 400)
+
+    def test_recuperar_no_revela_si_el_correo_existe_y_espera_entre_envios(self):
+        nadie = self.client.post("/api/v1/recuperar-contrasena/", {"correo": "nadie@example.com"}, format="json")
+        socio = self.client.post("/api/v1/recuperar-contrasena/", {"correo": "socio@example.com"}, format="json")
+        self.assertEqual(nadie.status_code, 200)
+        self.assertEqual(nadie.data, socio.data)
+        self.client.post("/api/v1/recuperar-contrasena/", {"correo": "socio@example.com"}, format="json")
+        self.assertEqual(len(mail.outbox), 1)
+
+    def test_codigo_se_bloquea_tras_varios_intentos(self):
+        self.client.post("/api/v1/recuperar-contrasena/", {"correo": "socio@example.com"}, format="json")
+        codigo = self._codigo(mail.outbox[0].body)
+        incorrecto = "123456" if codigo != "123456" else "654321"
+        for _ in range(CodigoVerificacion.MAX_INTENTOS):
+            self.assertFalse(
+                CodigoVerificacion.verificar(
+                    self.socio, CodigoVerificacion.Proposito.RECUPERAR_CONTRASENA, incorrecto
+                )
+            )
+        self.assertFalse(
+            CodigoVerificacion.verificar(self.socio, CodigoVerificacion.Proposito.RECUPERAR_CONTRASENA, codigo)
+        )
+        self.assertNotIn(codigo, CodigoVerificacion.objects.get().codigo_hash)
+
+    def test_registro_envia_bienvenida_y_codigo_por_whatsapp(self):
+        with self.captureOnCommitCallbacks(execute=True):
+            respuesta = self.client.post(
+                "/api/v1/registro/",
+                {
+                    "nombre": "Nueva Socia",
+                    "correo": "nueva@example.com",
+                    "contrasena": self.CLAVE,
+                    "telefono": "+57 311 222 3344",
+                    "gimnasio": self.gym_a.codigo,
+                },
+                format="json",
+            )
+        self.assertEqual(respuesta.status_code, 201, respuesta.data)
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertIn("ha sido creada", mail.outbox[0].subject)
+        self.assertIn(self.gym_a.nombre, mail.outbox[0].body)
+        self.assertEqual(len(self.bandeja), 1)
+        self.assertEqual(self.bandeja[0]["telefono"], "573112223344")
+
+        self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {respuesta.data['token']}")
+        self.assertFalse(self.client.get("/api/v1/me/").data["telefono_verificado"])
+        malo = self.client.post("/api/v1/me/telefono/verificar/", {"codigo": "999999x"}, format="json")
+        self.assertEqual(malo.status_code, 400)
+        codigo = self._codigo(self.bandeja[0]["mensaje"])
+        bueno = self.client.post("/api/v1/me/telefono/verificar/", {"codigo": codigo}, format="json")
+        self.assertEqual(bueno.status_code, 200, bueno.data)
+        self.assertTrue(self.client.get("/api/v1/me/").data["telefono_verificado"])
+
+        # Cambiar el teléfono obliga a verificarlo de nuevo.
+        usuario = Usuario.objects.get(correo="nueva@example.com")
+        usuario.telefono = "+57 311 999 0000"
+        usuario.save()
+        usuario.refresh_from_db()
+        self.assertIsNone(usuario.telefono_verificado_at)
+
+    def test_alta_por_el_administrador_envia_bienvenida(self):
+        self._autenticar(self.admin_a)
+        with self.captureOnCommitCallbacks(execute=True):
+            respuesta = self.client.post(
+                "/api/v1/usuarios/",
+                {
+                    "rol": self.rol_regular.pk,
+                    "nombre": "Cliente Nuevo",
+                    "correo": "cliente.nuevo@example.com",
+                    "contrasena": self.CLAVE,
+                    "perfil": {},
+                },
+                format="json",
+            )
+        self.assertEqual(respuesta.status_code, 201, respuesta.data)
+        self.assertEqual([correo.to for correo in mail.outbox], [["cliente.nuevo@example.com"]])
+        # Sin teléfono no hay WhatsApp.
+        self.assertEqual(self.bandeja, [])
+
+    def test_fallo_del_proveedor_no_impide_crear_la_cuenta(self):
+        with patch("gym.mensajeria.WhatsAppMemoria.enviar", side_effect=RuntimeError("caído")), \
+                patch("gym.mensajeria.send_mail", side_effect=OSError("smtp caído")), \
+                self.captureOnCommitCallbacks(execute=True):
+            respuesta = self.client.post(
+                "/api/v1/registro/",
+                {
+                    "nombre": "Sin Envio",
+                    "correo": "sin.envio@example.com",
+                    "contrasena": self.CLAVE,
+                    "telefono": "3209998877",
+                    "gimnasio": self.gym_a.codigo,
+                },
+                format="json",
+            )
+        self.assertEqual(respuesta.status_code, 201, respuesta.data)
+
+    def test_enviar_codigo_de_telefono_desde_el_perfil(self):
+        token = self._login("socio.fuerte").data["token"]
+        self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {token}")
+        primero = self.client.post("/api/v1/me/telefono/enviar-codigo/")
+        self.assertEqual(primero.status_code, 200, primero.data)
+        self.assertEqual(len(self.bandeja), 1)
+        seguido = self.client.post("/api/v1/me/telefono/enviar-codigo/")
+        self.assertEqual(seguido.status_code, 400)
 
 
 class AliasRecursosTests(APITestCase):

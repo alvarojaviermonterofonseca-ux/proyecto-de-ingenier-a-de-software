@@ -37,7 +37,7 @@ npm run build      # required before Django can serve /app/
 Verification:
 
 ```powershell
-python backend\manage.py test gym          # 169 tests
+python backend\manage.py test gym          # 178 tests
 python backend\manage.py test gym.tests.GymApiTests.test_roles_iniciales_y_rutas_crud_requieren_autenticacion
 python backend\manage.py check
 python backend\manage.py makemigrations --check --dry-run
@@ -66,6 +66,7 @@ cd frontend; npm run build
 - Permission changes are read from the DB on every request and do not revoke sessions; role changes revoke the target user's sessions except the caller's.
 - `POST /api/v1/asistencias/registrar-entrada|salida/` are self-service for the authenticated client: they bypass `asistencias:create`, use server time, set `metodo_entrada=manual` and return the open attendance instead of duplicating it.
 - `PUT /api/v1/planes-entrenamiento/{id}/dias/{dia}/` (`dia` in `PlanEntrenamiento.DIAS`) saves a whole training day in one transaction: optional `titulo`/`musculos` (kept if omitted) and `ejercicios` (max 30), which **replaces** that day's `PlanEntrenamientoEjercicio` rows with `orden` 1..n. Needs `planes-entrenamiento:edit` plus `planes-entrenamiento-ejercicios:edit` (the trainer role has no `:delete` on rows, so the SPA never deletes rows one by one); exercises must belong to the plan's gym. The SPA day editor (`training-plans.page.ts`) keeps a local draft and only calls this endpoint.
+- One-time codes (`CodigoVerificacion`: password recovery, phone verification) store only an HMAC, last 15 min, allow 5 attempts and one send per minute. Outgoing mail/WhatsApp go through `gym/mensajeria.py`; welcome messages are sent with `transaction.on_commit` and failures are logged, never raised. Tests use `WhatsAppMemoria.bandeja` and `mail.outbox` (wrap creates in `captureOnCommitCallbacks(execute=True)`).
 - Errors always use `{"error": {"codigo", "mensaje", "detalles"}}`; unhandled `IntegrityError` becomes 409.
 - Food photos live under `PRIVATE_MEDIA_ROOT`, are never served from `/media/`, and are read through authenticated `GET /api/v1/registros-comida/{id}/foto/` (the SPA fetches a blob).
 - `GET /api/v1/conteos/` instantiates each menu ViewSet and counts `get_queryset()`, so badges always equal the matching list `count`.
@@ -75,7 +76,7 @@ cd frontend; npm run build
 
 - `Gimnasio` is the tenant. Every `Usuario` has a required `gimnasio` FK; there is no gym switcher. Django staff (`is_staff`, not a `Usuario`) is the platform: sees every gym, creates gyms in `/admin/` or with `crear_gimnasio`.
 - The gym is always taken from the authenticated user (`tenancy.gimnasio_id_de`), never from request params. `gym/tenancy.py` `RUTA_GIMNASIO` declares how each model reaches its gym; `ViewSetBase.get_queryset` and serializer FK choices filter through it. A new model must be added there (a test fails otherwise).
-- Login takes only `correo` and `contrasena`; the gym comes from the user (emails are unique platform-wide). Self-registration (`POST /registro/`) takes the gym code in `gimnasio` (optional when only one gym exists). Users of inactive gyms are rejected.
+- Login takes `identificador` (email, username or phone; legacy `correo` still accepted) and `contrasena`; the gym comes from the user. Emails, usernames and phones are unique platform-wide: the phone is compared by digits through `Usuario.telefono_normalizado` (unique, set in `clean()`). `buscar_usuario_por_identificador()` in `serializers.py` resolves it. Self-registration (`POST /registro/`) takes the gym code in `gimnasio` (optional when only one gym exists). Users of inactive gyms are rejected.
 - RBAC matrix rows (`RolPermiso`/`RolRecurso`) carry `gimnasio`; rows with NULL gym are the template copied to new gyms. System roles (`Rol.gimnasio` NULL) are shared and read-only for gyms; custom roles belong to a gym. The `Permiso`/`Recurso` catalog is writable only by platform staff. A future permission migration must seed the template **and** every existing gym.
 - Gym settings (`dias_inactividad_alerta`, `limite_gastos_mensual`, `porcentaje_caida_ingresos`) via `GET/PATCH /api/v1/gimnasio/` (PATCH admin-only) and `/financiero/configuracion` in the SPA.
 - Known platform-wide uniques: client document number and role names.

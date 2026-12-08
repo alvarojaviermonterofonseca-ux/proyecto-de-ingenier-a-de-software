@@ -85,6 +85,7 @@ export interface UserDetail {
   username: string | null;
   correo: string;
   telefono: string | null;
+  telefono_verificado?: boolean;
   is_active: boolean;
   created_at: string;
   updated_at: string;

@@ -209,3 +209,26 @@
     width: 100%;
   }
 }
+
+.phone-verify {
+  display: grid;
+  gap: 0.6rem;
+  margin-top: 1rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--gc-border);
+}
+
+.phone-verify > .button {
+  justify-self: start;
+}
+
+.phone-verify__form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.phone-verify__form .input {
+  flex: 1 1 10rem;
+  max-width: 12rem;
+}

@@ -411,3 +411,9 @@ form {
     right: 1.25rem;
   }
 }
+
+.login__forgot {
+  margin: 0.45rem 0 0;
+  font-size: 0.78rem;
+  text-align: right;
+}

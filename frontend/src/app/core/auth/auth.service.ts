@@ -40,9 +40,10 @@ export class AuthService {
     window.removeEventListener(SESSION_EXPIRED_EVENT, this.sessionExpiredHandler);
   }
 
-  login(correo: string, contrasena: string): Observable<CurrentUser> {
+  /** ``identificador`` acepta correo, nombre de usuario o teléfono. */
+  login(identificador: string, contrasena: string): Observable<CurrentUser> {
     return this.http
-      .post<LoginResponse>(`${this.baseUrl}/login/`, { correo, contrasena })
+      .post<LoginResponse>(`${this.baseUrl}/login/`, { identificador, contrasena })
       .pipe(
         tap((response) => this.tokens.save(response.token, response.expira_at)),
         switchMap(() => this.http.get<CurrentUser>(`${this.baseUrl}/me/`)),
@@ -87,6 +88,31 @@ export class AuthService {
     } finally {
       this._restoring.set(false);
     }
+  }
+
+  requestPasswordReset(correo: string): Observable<{ mensaje: string }> {
+    return this.http.post<{ mensaje: string }>(`${this.baseUrl}/recuperar-contrasena/`, { correo });
+  }
+
+  confirmPasswordReset(correo: string, codigo: string, contrasena: string): Observable<{ mensaje: string }> {
+    return this.http.post<{ mensaje: string }>(`${this.baseUrl}/recuperar-contrasena/confirmar/`, {
+      correo,
+      codigo,
+      contrasena,
+    });
+  }
+
+  sendPhoneCode(): Observable<{ mensaje: string; enviado: boolean }> {
+    return this.http.post<{ mensaje: string; enviado: boolean }>(
+      `${this.baseUrl}/me/telefono/enviar-codigo/`,
+      {},
+    );
+  }
+
+  verifyPhone(codigo: string): Observable<CurrentUser> {
+    return this.http
+      .post<{ mensaje: string }>(`${this.baseUrl}/me/telefono/verificar/`, { codigo })
+      .pipe(switchMap(() => this.refresh()));
   }
 
   refresh(): Observable<CurrentUser> {
